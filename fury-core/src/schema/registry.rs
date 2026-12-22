@@ -1,6 +1,12 @@
+mod cache;
+mod model;
+
 pub use super::field::FieldType;
+pub use model::{FieldSchema, ModelSchema};
+
 use crate::error::{FuryError, Result};
 use bincode::Options;
+use cache::preflight_registry;
 use parking_lot::RwLock;
 use std::collections::{HashMap, HashSet};
 #[cfg(not(target_arch = "wasm32"))]
@@ -33,6 +39,23 @@ struct RegistryState {
     revision: AtomicUsize,
 }
 
+#[derive(PartialEq, Eq)]
+enum CachePolicy {
+    MemoryOnly,
+    BestEffort,
+    Required,
+}
+
+impl CachePolicy {
+    fn for_export(required: bool) -> Self {
+        if required {
+            Self::Required
+        } else {
+            Self::BestEffort
+        }
+    }
+}
+
 impl SchemaRegistry {
     /// The maximum number of bytes in an encoded registry.
     pub const MAX_ENCODED_BYTES: usize = MAX_REGISTRY_BYTES;
@@ -54,9 +77,10 @@ impl SchemaRegistry {
         }
     }
 
-    /// Registers a valid model. Ordinary runtime imports can work in a read-only directory.
+    /// Registers a valid model and persists the working-directory cache.
+    /// If `require_cache` is set, a failed write leaves the registry unchanged.
     pub fn register_with_cache(&self, schema: ModelSchema, require_cache: bool) -> Result<()> {
-        self.save_schema(schema, require_cache, false)
+        self.save_schema(schema, CachePolicy::for_export(require_cache), false)
     }
 
     /// Register an explicit schema ID. Reuse requires an identical descriptor.
@@ -65,7 +89,13 @@ impl SchemaRegistry {
         schema: ModelSchema,
         require_cache: bool,
     ) -> Result<()> {
-        self.save_schema(schema, require_cache, true)
+        self.save_schema(schema, CachePolicy::for_export(require_cache), true)
+    }
+
+    /// Register a schema without reading or writing a cache.
+    /// A stable registration rejects an existing ID with a different descriptor.
+    pub fn register_in_memory(&self, schema: ModelSchema, stable: bool) -> Result<()> {
+        self.save_schema(schema, CachePolicy::MemoryOnly, stable)
     }
 
     /// Cache generation shared by clones. At saturation callers must look up every schema.
@@ -82,14 +112,9 @@ impl SchemaRegistry {
             .store(revision.saturating_add(1), Ordering::Release);
     }
 
-    fn save_schema(
-        &self,
-        mut schema: ModelSchema,
-        require_cache: bool,
-        stable: bool,
-    ) -> Result<()> {
+    fn save_schema(&self, mut schema: ModelSchema, cache: CachePolicy, stable: bool) -> Result<()> {
         schema.validate()?;
-        schema.field_index = ModelSchema::build_field_index(&schema.fields);
+        schema.rebuild_field_index();
         let mut map = self.inner.schemas.write();
         if stable
             && map
@@ -105,7 +130,7 @@ impl SchemaRegistry {
             return Err(invalid("too many schemas"));
         }
         #[cfg(not(target_arch = "wasm32"))]
-        {
+        if cache != CachePolicy::MemoryOnly {
             let models = map
                 .values()
                 .map(Arc::as_ref)
@@ -113,14 +138,14 @@ impl SchemaRegistry {
                 .chain(std::iter::once(&schema));
             let encoded = Self::encode_schemas(models)?;
             if let Err(error) = write_cache(Path::new(REGISTRY_CACHE_FILE), &encoded) {
-                if require_cache {
+                if cache == CachePolicy::Required {
                     return Err(error);
                 }
                 eprintln!("[fury] registry persist failed: {error}");
             }
         }
         #[cfg(target_arch = "wasm32")]
-        if require_cache {
+        if cache == CachePolicy::Required {
             return Err(invalid("this platform has no registry cache file"));
         }
         map.insert(schema.name().to_owned(), Arc::new(schema));
@@ -185,7 +210,7 @@ impl SchemaRegistry {
         let mut names = HashSet::with_capacity(schemas.len());
         for schema in &mut schemas {
             schema.validate()?;
-            schema.field_index = ModelSchema::build_field_index(&schema.fields);
+            schema.rebuild_field_index();
             if !names.insert(schema.name().to_owned()) {
                 return Err(invalid("duplicate model name"));
             }
@@ -289,238 +314,4 @@ fn write_cache(path: &Path, bytes: &[u8]) -> Result<()> {
 /// Create a schema error with its diagnostic text.
 fn invalid(message: impl Into<Box<str>>) -> FuryError {
     FuryError::InvalidSchema(message.into())
-}
-
-/// Check nested type depth and the names of referenced opaque objects.
-fn validate_type(ty: &FieldType, depth: usize) -> Result<()> {
-    if depth > MAX_TYPE_DEPTH {
-        return Err(invalid("schema nesting limit exceeded"));
-    }
-    match ty {
-        FieldType::List(inner) => validate_type(inner, depth + 1)?,
-        FieldType::Map(k, v) => {
-            validate_type(k, depth + 1)?;
-            validate_type(v, depth + 1)?;
-        }
-        FieldType::Object(name) if name.is_empty() || name.len() > 255 => {
-            return Err(invalid("invalid object schema name"))
-        }
-        _ => {}
-    }
-    Ok(())
-}
-
-// Wire representation of Vec<ModelSchema> (fixed-width bincode 1.x), excluding the skipped index.
-// Keep this scanner in sync with FieldType/FieldSchema and guard it with roundtrip tests.
-/// Walk the fixed-width bincode layout before deserialization can allocate it.
-fn preflight_registry(bytes: &[u8]) -> Result<()> {
-    if bytes.len() > MAX_REGISTRY_BYTES {
-        return Err(invalid("registry byte limit exceeded"));
-    }
-    struct Scan<'a> {
-        rest: &'a [u8],
-    }
-    impl<'a> Scan<'a> {
-        /// Advance the bounded scanner cursor and return the next exact byte range.
-        fn take(&mut self, n: usize) -> Result<&'a [u8]> {
-            if n > self.rest.len() {
-                return Err(invalid("truncated registry"));
-            }
-            let (head, tail) = self.rest.split_at(n);
-            self.rest = tail;
-            Ok(head)
-        }
-        /// Read a fixed-width count and reject values over the caller's limit.
-        fn count(&mut self, max: usize) -> Result<usize> {
-            let n = u64::from_le_bytes(self.take(8)?.try_into().unwrap());
-            if n > max as u64 {
-                return Err(invalid("registry count or string limit exceeded"));
-            }
-            Ok(n as usize)
-        }
-        /// Read and validate a length-prefixed schema or field name.
-        fn name(&mut self) -> Result<()> {
-            let n = self.count(255)?;
-            if n == 0 {
-                return Err(invalid("empty schema or field name"));
-            }
-            std::str::from_utf8(self.take(n)?).map_err(|_| invalid("invalid registry UTF-8"))?;
-            Ok(())
-        }
-        /// Scan a field type by its bincode tag, recursing only into supported container shapes.
-        fn ty(&mut self, depth: usize) -> Result<()> {
-            if depth > MAX_TYPE_DEPTH {
-                return Err(invalid("schema nesting limit exceeded"));
-            }
-            match u32::from_le_bytes(self.take(4)?.try_into().unwrap()) {
-                0..=15 => Ok(()),
-                16 => self.ty(depth + 1),
-                17 => {
-                    self.ty(depth + 1)?;
-                    self.ty(depth + 1)
-                }
-                18 => self.name(),
-                _ => Err(invalid("unknown schema type")),
-            }
-        }
-    }
-    let mut s = Scan { rest: bytes };
-    let models = s.count(MAX_MODELS)?;
-    for _ in 0..models {
-        s.name()?;
-        let fields = s.count(MAX_FIELDS)?;
-        for _ in 0..fields {
-            s.name()?;
-            s.ty(0)?;
-            if s.take(1)?[0] > 1 {
-                return Err(invalid("invalid nullable flag"));
-            }
-        }
-    }
-    if !s.rest.is_empty() {
-        return Err(invalid("trailing registry bytes"));
-    }
-    Ok(())
-}
-
-/// Schema definition for a model.
-///
-/// Contains the model name, field definitions, and a pre-computed index
-/// for fast field lookup by name.
-#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
-pub struct ModelSchema {
-    name: String,
-    fields: Vec<FieldSchema>,
-    #[serde(skip)]
-    field_index: HashMap<String, usize>,
-}
-
-impl ModelSchema {
-    /// Creates a new model schema with the given name and fields.
-    ///
-    /// The field index is built immediately for fast lookup.
-    #[must_use]
-    pub fn new(name: impl Into<String>, fields: Vec<FieldSchema>) -> Self {
-        let field_index = Self::build_field_index(&fields);
-        Self {
-            name: name.into(),
-            fields,
-            field_index,
-        }
-    }
-
-    /// Check model and field names, uniqueness, field count and nested type validity.
-    pub fn validate(&self) -> Result<()> {
-        if self.name.is_empty() || self.name.len() > 255 {
-            return Err(invalid("model name must contain 1..255 UTF-8 bytes"));
-        }
-        if self.fields.len() > MAX_FIELDS {
-            return Err(invalid("too many schema fields"));
-        }
-        let mut names = HashSet::with_capacity(self.fields.len());
-        for field in &self.fields {
-            if field.name.is_empty() || field.name.len() > 255 {
-                return Err(invalid("field name must contain 1..255 UTF-8 bytes"));
-            }
-            if !names.insert(field.name.as_str()) {
-                return Err(invalid(format!("duplicate field '{}'", field.name)));
-            }
-            validate_type(&field.field_type, 0)?;
-        }
-        Ok(())
-    }
-
-    /// Returns the model name.
-    #[must_use]
-    pub fn name(&self) -> &str {
-        &self.name
-    }
-
-    /// Returns a slice of all fields.
-    #[must_use]
-    pub fn fields(&self) -> &[FieldSchema] {
-        &self.fields
-    }
-
-    /// Returns the number of fields.
-    #[must_use]
-    pub fn fields_count(&self) -> usize {
-        self.fields.len()
-    }
-
-    /// Finds a field by name.
-    ///
-    /// Returns `None` if the field does not exist.
-    #[must_use]
-    pub fn find_field(&self, name: &str) -> Option<&FieldSchema> {
-        let idx = self.field_index.get(name)?;
-        self.fields.get(*idx)
-    }
-
-    /// Returns the index of a field by name.
-    ///
-    /// Returns `None` if the field does not exist.
-    #[must_use]
-    pub fn field_index(&self, name: &str) -> Option<usize> {
-        self.field_index.get(name).copied()
-    }
-
-    // Helper function to eagerly compile a fast O(1) field lookup index.
-    // Called from the constructor and from SchemaRegistry::register.
-    pub(crate) fn build_field_index(fields: &[FieldSchema]) -> HashMap<String, usize> {
-        let mut index = HashMap::with_capacity(fields.len());
-        for (i, field) in fields.iter().enumerate() {
-            index.insert(field.name().to_string(), i);
-        }
-        index
-    }
-}
-
-/// Schema definition for a single field.
-#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
-pub struct FieldSchema {
-    name: String,
-    field_type: FieldType,
-    nullable: bool,
-}
-
-impl FieldSchema {
-    /// Creates a new field schema.
-    #[must_use]
-    pub fn new(name: impl Into<String>, field_type: FieldType, nullable: bool) -> Self {
-        Self {
-            name: name.into(),
-            field_type,
-            nullable,
-        }
-    }
-
-    /// Returns `true` if the field is nullable.
-    #[must_use]
-    pub const fn is_nullable(&self) -> bool {
-        self.nullable
-    }
-
-    /// Returns the field name.
-    #[must_use]
-    pub fn name(&self) -> &str {
-        &self.name
-    }
-
-    /// Returns the field type.
-    #[must_use]
-    pub fn field_type(&self) -> &FieldType {
-        &self.field_type
-    }
-}
-
-impl PartialEq for ModelSchema {
-    /// Determines equality between two model schemas.
-    ///
-    /// # Implementation Details
-    ///
-    /// Two schemas are considered equal if their names and ordered field sequences are identical.
-    fn eq(&self, other: &Self) -> bool {
-        self.name == other.name && self.fields == other.fields
-    }
 }

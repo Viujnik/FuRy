@@ -105,3 +105,37 @@ fn a_directory_is_not_a_python_schema_source() {
     );
     assert!(!root.0.join("output").exists());
 }
+
+#[test]
+fn unsupported_typescript_fields_fail_before_writing_outputs() {
+    let supported = ModelSchema::new(
+        "Message",
+        vec![FieldSchema::new("id", FieldType::Int64, false)],
+    );
+    for (case, field_type) in [
+        ("list", FieldType::List(Box::new(FieldType::Int32))),
+        (
+            "map",
+            FieldType::Map(Box::new(FieldType::String), Box::new(FieldType::Int32)),
+        ),
+        ("object", FieldType::Object("Message".into())),
+    ] {
+        let root = TestDirectory::new(case);
+        let unsupported = ModelSchema::new(
+            "WithPayload",
+            vec![FieldSchema::new("payload", field_type.clone(), true)],
+        );
+        let cache = SchemaRegistry::encode_schemas([&supported, &unsupported]).unwrap();
+        fs::write(root.0.join(".fury_registry.bin"), &cache).unwrap();
+        let result = generate(&root);
+        let stderr = String::from_utf8_lossy(&result.stderr);
+        assert!(
+            !result.status.success(),
+            "generated a model for {field_type}"
+        );
+        assert!(stderr.contains("WithPayload.payload"), "{stderr}");
+        assert!(stderr.contains(&field_type.to_string()), "{stderr}");
+        assert!(!root.0.join("output").exists());
+        assert_eq!(fs::read(root.0.join(".fury_registry.bin")).unwrap(), cache);
+    }
+}

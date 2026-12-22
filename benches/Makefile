@@ -46,4 +46,4 @@ clean:
 	$(COMPOSE) down -v || true
 	rm -rf results/2* results/latest
 	rm -rf fixtures/*
-	rm -rf node/node_modules rust/target
+	rm -rf ../fury-ts/benches/page/node_modules

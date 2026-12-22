@@ -1,0 +1,24 @@
+// generated/ uses flatc 25.12.19 --ts --ts-omit-entrypoint followed by
+// TypeScript 5.9.3 with --target ES2022 --module NodeNext --strict.
+table BenchUser {
+  id:long;
+  username:string (required);
+  is_active:bool;
+  bio:string;
+
+  // Present in the wide PostgreSQL fixture.
+  email:string;
+  display_name:string;
+  reputation:long;
+  flags:long;
+  external_id:string;
+  created_at:string;
+  updated_at:string;
+  avatar:[ubyte];
+}
+
+table BenchPage {
+  rows:[BenchUser] (required);
+}
+
+root_type BenchPage;

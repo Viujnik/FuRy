@@ -5,7 +5,13 @@ members = [
     "fury-py",
     "fury-cli",
     "fury-ts",
-    "benches/rust",
+    "fury-postgres",
+    "fury-postgres/ffi",
+    "fury-ffi",
+    "fury-mongodb",
+    "fury-clickhouse",
+    "examples/rust/memory/roundtrip",
+    "examples/rust/mongodb/laps",
 ]
 default-members = ["fury-core", "fury-cli"]
 [workspace.dependencies]

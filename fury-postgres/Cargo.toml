@@ -1,0 +1,27 @@
+[package]
+name = "fury-postgres"
+description = "PostgreSQL adapter for the FuRy binary codec"
+license = "Apache-2.0"
+repository = "https://github.com/Viujnik/FuRy"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+fury-core = { version = "0.2.0", path = "../fury-core" }
+futures-util = { version = "0.3", default-features = false }
+# Keep the concrete PostgreSQL driver and its matching SQLx core pinned together.
+sqlx-core = { version = "=0.9.0", features = ["_rt-tokio", "_tls-rustls-ring-webpki"] }
+sqlx-postgres = { version = "=0.9.0", features = ["chrono", "uuid"] }
+chrono = "0.4"
+uuid = "1"
+
+[dev-dependencies]
+tokio.workspace = true
+criterion = { version = "0.5", features = ["html_reports"] }
+flatbuffers = "=25.12.19"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+
+[[bench]]
+name = "query_page"
+harness = false

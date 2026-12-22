@@ -9,10 +9,12 @@ crate-type = ["cdylib"]
 
 [dependencies]
 pyo3.workspace = true
-pyo3-async-runtimes.workspace = true
-fury-core = { path = "../fury-core" }
+pyo3-async-runtimes = { workspace = true, optional = true }
+fury-core = { version = "0.2.0", path = "../fury-core" }
+fury-postgres = { version = "0.1.0", path = "../fury-postgres", optional = true }
 chrono = "0.4.45"
 uuid = "1.23.4"
 
 [features]
 extension-module = ["pyo3/extension-module"]
+postgres = ["dep:fury-postgres", "dep:pyo3-async-runtimes"]

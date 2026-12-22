@@ -1,9 +1,9 @@
 # fury-core
 
-The Rust crate provides schema definitions, the wire codec, and an optional PostgreSQL adapter. Disable default features when you only need schemas and records.
+The Rust crate provides schema definitions, the wire codec, and record and page validation. For SQL queries, use the separate [PostgreSQL adapter](../fury-postgres/README.md).
 
 ```sh
-cargo run --locked --no-default-features -p fury-core --example roundtrip
+cargo run --locked -p fury-example-roundtrip
 cargo doc --locked --open --no-deps -p fury-core
 ```
 
@@ -14,6 +14,10 @@ Define a `ModelSchema` with named, typed fields and top-level nullability. Creat
 `get_field_bytes` borrows a known field's encoded payload from the frame. `get_field_value` decodes it into an owned value. Use `update_field` to edit a finished record, then call `finish()` again. Edits preserve retained unknown fields and can compact the frame into a new buffer. Language bindings and the HTTP demo copy data at their own boundaries.
 
 ## Wire format
+
+Each v3 frame carries its field names, so a reader can open one record independently and preserve unfamiliar fields through an edit. `PageWriter` joins frames into a bounded page. PostgreSQL, MongoDB and ClickHouse use this same writer. `PageReader` borrows the page and visits its frames without reconstructing a list of records.
+
+Large pages repeat field names. The [order-feed benchmark](../benches/README.md#http-and-peak-memory) measures the cost of that layout against schema-first and column-oriented formats. Single-record edits and schema evolution have their own [wire tests](tests/wire_contract.rs).
 
 A complete record containing only `id: Int64 = 42` looks like this:
 

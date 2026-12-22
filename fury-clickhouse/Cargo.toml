@@ -1,0 +1,16 @@
+[package]
+name = "fury-clickhouse"
+description = "ClickHouse adapter for the FuRy binary codec"
+license = "Apache-2.0"
+repository = "https://github.com/Viujnik/FuRy"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+clickhouse = { version = "=0.14.2", features = ["rustls-tls-ring", "rustls-tls-webpki-roots"] }
+fury-core = { version = "0.2.0", path = "../fury-core", default-features = false }
+thiserror.workspace = true
+
+[dev-dependencies]
+serde = { version = "1", features = ["derive"] }
+tokio.workspace = true

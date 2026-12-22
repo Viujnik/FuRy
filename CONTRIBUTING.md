@@ -15,10 +15,12 @@ bash scripts/test-postgres-local.sh web
 
 Use `bash scripts/test-postgres-local.sh rust` for adapter tests and `bash scripts/test-postgres-tls-local.sh` for PostgreSQL TLS changes. The TLS test exercises peer verification with a disposable database.
 
+Run `bash scripts/test-postgres-local.sh bindings` to build and install Python and WASM, run the Go and C++ PostgreSQL examples, and compare the exact results of the three SDKs on one temporary database.
+
 For codec changes, keep a small fixture with known bytes and values. The extended wire-contract test exercises more combinations.
 
 ```sh
-FURY_FUZZ_CASES=20000 cargo test --locked -p fury-core --no-default-features --test wire_contract
+FURY_FUZZ_CASES=20000 cargo test --locked -p fury-core -p fury-ffi --test security
 ```
 
 ## Compare before and after on the same data
@@ -27,6 +29,8 @@ If you remove a copy, benchmark the path that used it. For example, feed the old
 
 ## Add a driver or language in one round trip
 
-For a database adapter, start with a query that returns a string, a number, and a nullable value. Check that a wrong SQL type or a value outside the target range gives an error. For another language, first read a Rust-produced fixture, produce the same logical value, and have Rust read it back. [Wire contract and fixtures](fury-core/README.md)
+For a database adapter, start with a query that returns a string, a number, and a nullable value. Check that a wrong SQL type or a value outside the target range gives an error. For another language, first read a Rust-produced fixture, produce the same logical value, and have Rust read it back. Put small runnable projects under `examples/<language>/<database>/<project>`. [Architecture and ownership](ARCHITECTURE.md) · [Wire contract and fixtures](fury-core/README.md)
+
+Use the language's naming and error conventions and keep wire field names stable. Public APIs should state accepted input, output ownership, relevant limits and failure conditions. When testing compatibility, name the exact historical file and installed packages. When comparing speed, save the baseline source including local edits, match the workload and build flags, and report variability.
 
 The English checkout is the reference for changes. When updating the Russian mirror, keep the examples, commands, and intended behavior in sync.

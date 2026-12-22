@@ -1,0 +1,10 @@
+table LeaderEntry {
+  handle: string (required);
+  score: long;
+}
+
+table LeaderFeed {
+  rows: [LeaderEntry] (required);
+}
+
+root_type LeaderFeed;

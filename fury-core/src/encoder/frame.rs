@@ -1,7 +1,10 @@
 //! Shared framing for individual records and sequences of records.
 use super::{limits::DecodeBudget, value::ValueType, DecodeLimits};
 use crate::error::{FuryError, Result};
+use crate::schema::field::FieldType;
 use crate::schema::registry::ModelSchema;
+
+pub use super::row::append_row;
 
 pub(crate) const HEADER: usize = 6;
 pub(crate) const VERSION: u8 = 3;
@@ -43,9 +46,17 @@ pub struct FrameField<'a> {
     /// Already validated UTF-8 for a present string field.
     pub text: Option<&'a str>,
     pub payload: &'a [u8],
+    blob: Option<&'a [u8]>,
     pub(crate) entry: usize,
     pub(crate) start: usize,
     pub(crate) values: usize,
+}
+
+impl<'a> FrameField<'a> {
+    /// Returns the validated payload of a present string or bytes field.
+    pub fn blob(&self) -> Option<&'a [u8]> {
+        self.blob
+    }
 }
 
 /// Borrows a frame and walks it without constructing an index or copying payloads.
@@ -87,6 +98,18 @@ impl<'a, 'limits> FrameReader<'a, 'limits> {
     where
         'a: 'field,
     {
+        self.read_field::<false>(schema)
+            .map(|field| field.map(|(field, _)| field))
+    }
+
+    #[inline]
+    pub(crate) fn read_field<'field, const SCALAR: bool>(
+        &mut self,
+        schema: &'field ModelSchema,
+    ) -> Result<Option<(FrameField<'field>, Option<ValueType>)>>
+    where
+        'a: 'field,
+    {
         let Some((&name_len, tail)) = self.rest.split_first() else {
             return Ok(None);
         };
@@ -125,24 +148,38 @@ impl<'a, 'limits> FrameReader<'a, 'limits> {
             .ok_or_else(|| invalid("truncated field value"))?;
         let before = self.budget.remaining;
         let mut text = None;
+        let mut blob = None;
+        let mut decoded = None;
         if let Some(i) = index {
             let field = &schema.fields()[i];
             let ty = field.field_type();
-            let valid =
-                if *ty == crate::schema::field::FieldType::String && payload.first() != Some(&0) {
-                    text = payload.split_first().and_then(|(&tag, data)| {
-                        let (bytes, rest) =
-                            super::value::read_blob(tag, data, self.budget.short_values)?;
-                        if !rest.is_empty() {
-                            return None;
-                        }
-                        std::str::from_utf8(bytes).ok()
-                    });
-                    text.is_some() && self.budget.consume(0).is_some()
-                } else {
-                    (field.is_nullable() || payload.first() != Some(&0))
-                        && ValueType::validate_bytes(payload, ty, &mut self.budget)
-                };
+            let valid = if SCALAR && ty.is_collection() {
+                return Err(invalid("page decoder requires a scalar projection"));
+            } else if SCALAR && ty.fixed_size().is_some() {
+                if field.is_nullable() || payload.first() != Some(&0) {
+                    decoded = ValueType::decode_rest(payload, ty, 0, &mut self.budget)
+                        .filter(|(_, remaining)| remaining.is_empty())
+                        .map(|(value, _)| value);
+                }
+                decoded.is_some()
+            } else if matches!(ty, FieldType::String | FieldType::Bytes)
+                && payload.first() != Some(&0)
+            {
+                blob = payload.split_first().and_then(|(&tag, data)| {
+                    let (bytes, rest) =
+                        super::value::read_blob(tag, data, self.budget.short_values)?;
+                    rest.is_empty().then_some(bytes)
+                });
+                if *ty == FieldType::String {
+                    text = blob.and_then(|bytes| std::str::from_utf8(bytes).ok());
+                }
+                blob.is_some()
+                    && (*ty != FieldType::String || text.is_some())
+                    && self.budget.consume(0).is_some()
+            } else {
+                (field.is_nullable() || payload.first() != Some(&0))
+                    && ValueType::validate_bytes(payload, ty, &mut self.budget)
+            };
             if !valid {
                 return Err(invalid(&format!("invalid value for field '{name}'")));
             }
@@ -150,15 +187,17 @@ impl<'a, 'limits> FrameReader<'a, 'limits> {
         let entry = self.size - self.rest.len();
         self.rest = rest;
         self.fields += 1;
-        Ok(Some(FrameField {
+        let field = FrameField {
             name,
             index,
             payload,
             text,
+            blob,
             entry,
             start: self.size - rest.len() - payload.len(),
             values: before - self.budget.remaining,
-        }))
+        };
+        Ok(Some((field, decoded)))
     }
 }
 
@@ -167,48 +206,4 @@ fn read_length(bytes: &[u8]) -> Result<(usize, &[u8])> {
         .split_first_chunk::<4>()
         .ok_or_else(|| invalid("truncated field length"))?;
     Ok((u32::from_le_bytes(*raw) as usize, tail))
-}
-
-/// Append a complete projected record directly to a page. Roll back on any failure.
-pub fn append_row(
-    page: &mut Vec<u8>,
-    schema: &ModelSchema,
-    limits: &DecodeLimits,
-    mut value_at: impl FnMut(&crate::schema::registry::FieldSchema) -> Result<ValueType>,
-) -> Result<()> {
-    let start = page.len();
-    let max = limits.max_frame_bytes.min(u32::MAX as usize);
-    if HEADER > max.saturating_sub(start) || schema.fields_count() > limits.max_fields {
-        return Err(invalid("page exceeds byte or field limit"));
-    }
-    page.resize(start + HEADER, 0);
-    let mut remaining = limits.max_total_values;
-    let result = schema.fields().iter().try_for_each(|field| {
-        let value = value_at(field)?;
-        if field.name().len() > 255
-            || (value.is_none() && !field.is_nullable())
-            || !value.matches_type(field.field_type(), 0)
-        {
-            return Err(invalid(&format!("invalid field '{}'", field.name())));
-        }
-        let (len, values) = value
-            .encoded_size(limits)
-            .ok_or_else(|| invalid("field exceeds value limit"))?;
-        remaining = remaining
-            .checked_sub(values)
-            .ok_or_else(|| invalid("record exceeds value limit"))?;
-        let header_len = 1 + field.name().len() + length_size(len);
-        if header_len > max - page.len() || len > max - page.len() - header_len {
-            return Err(invalid("page exceeds byte limit"));
-        }
-        write_entry_header(page, field.name().as_bytes(), len);
-        value.write_to(page);
-        Ok(())
-    });
-    if let Err(error) = result {
-        page.truncate(start);
-        return Err(error);
-    }
-    finish_frame(&mut page[start..]);
-    Ok(())
 }

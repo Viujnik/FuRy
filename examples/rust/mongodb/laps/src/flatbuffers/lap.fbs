@@ -1,0 +1,14 @@
+// Generate with flatc 25.12.19 from the example root, then format with rustfmt.
+// flatc --rust -o src/flatbuffers src/flatbuffers/lap.fbs
+table Lap {
+  id:long;
+  driver:string (required);
+  lap_ms:int;
+  notes:string;
+}
+
+table LapPage {
+  rows:[Lap] (required);
+}
+
+root_type LapPage;

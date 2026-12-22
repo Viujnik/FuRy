@@ -1,0 +1,8 @@
+[package]
+name = "fury-example-roundtrip"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+fury-core = { path = "../../../../fury-core" }

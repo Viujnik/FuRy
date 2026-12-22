@@ -7,7 +7,7 @@ edition = "2024"
 crate-type = ["cdylib", "rlib"]
 
 [dependencies]
-fury-core = { path = "../fury-core", default-features = false }
+fury-core = { version = "0.2.0", path = "../fury-core", default-features = false }
 wasm-bindgen = "0.2.126"
 console_error_panic_hook = "0.1.7"
 js-sys = "0.3.103"

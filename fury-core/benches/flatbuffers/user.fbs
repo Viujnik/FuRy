@@ -1,0 +1,22 @@
+// Generate with flatc 25.12.19 from fury-core, then format with rustfmt.
+// flatc --rust -o benches/flatbuffers benches/flatbuffers/user.fbs
+struct Uuid {
+  bytes:[ubyte:16];
+}
+
+table User {
+  id:long;
+  username:string (required);
+  email:string (required);
+  display_name:string;
+  is_active:bool;
+  reputation:long;
+  flags:long;
+  external_id:Uuid (required);
+  created_at_micros:long;
+  updated_at_micros:long;
+  bio:string;
+  avatar:[ubyte];
+}
+
+root_type User;

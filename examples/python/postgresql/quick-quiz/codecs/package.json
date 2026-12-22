@@ -1,0 +1,21 @@
+{
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22"
+  },
+  "overrides": {
+    "node-gyp": {
+      "tar": "8.1.1"
+    }
+  },
+  "dependencies": {
+    "@apache-fory/core": "1.7.8",
+    "@msgpack/msgpack": "3.0.0",
+    "apache-arrow": "21.2.0",
+    "avsc": "5.7.9",
+    "cbor-x": "1.6.0",
+    "flatbuffers": "25.9.23",
+    "protobufjs": "^8.0.0"
+  }
+}

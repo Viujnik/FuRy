@@ -1,0 +1,19 @@
+table Order {
+  order_id: long;
+  placed_at_ms: long;
+  buyer_name: string (required);
+  city: string (required);
+  status: string (required);
+  currency: string (required);
+  total_cents: long;
+  adjustment_cents: long;
+  item_count: long;
+  coupon: string;
+  note: string;
+}
+
+table OrderFeed {
+  rows: [Order] (required);
+}
+
+root_type OrderFeed;

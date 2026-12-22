@@ -1,0 +1,12 @@
+[package]
+name = "fury-example-mongodb-laps"
+version = "0.0.0"
+publish = false
+edition = "2024"
+
+[dependencies]
+flatbuffers = "=25.12.19"
+fury-core = { path = "../../../../fury-core", default-features = false }
+fury-mongodb = { path = "../../../../fury-mongodb" }
+mongodb = { version = "=3.10.2", default-features = false, features = ["compat-3-3-0", "bson-3", "rustls-tls"] }
+serde_json = "1"

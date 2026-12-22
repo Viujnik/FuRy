@@ -1,0 +1,17 @@
+[package]
+name = "fury-mongodb"
+description = "MongoDB adapter for the FuRy binary codec"
+license = "Apache-2.0"
+repository = "https://github.com/Viujnik/FuRy"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+fury-core = { version = "0.2.0", path = "../fury-core", default-features = false }
+mongodb = { version = "=3.10.2", default-features = false, features = ["compat-3-3-0", "bson-3", "rustls-tls"] }
+thiserror.workspace = true
+chrono = "0.4"
+uuid = "1"
+
+[dev-dependencies]
+tokio.workspace = true

@@ -18,7 +18,7 @@ cd "$repo"
 target=${CARGO_TARGET_DIR:-$repo/target}
 [[ "$target" = /* ]] || target="$repo/$target"
 bindings="$target/bindings/current"
-example="$repo/examples/web"
+example="$repo/examples/python/postgresql/browser-records"
 python="$bindings/venv/bin/python"
 cli="$target/debug/fury"
 tsc="$bindings/tooling/node_modules/typescript/bin/tsc"

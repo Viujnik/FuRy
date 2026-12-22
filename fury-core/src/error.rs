@@ -9,7 +9,7 @@ use thiserror::Error;
 pub enum FuryError {
     /// Database operation failed (connection error, query error, etc.).
     ///
-    /// Contains a human-readable error message from the database driver.
+    /// Contains a human-readable error message supplied by the adapter.
     #[error("Database error: {0}")]
     Database(Arc<str>),
 
@@ -78,13 +78,6 @@ pub enum FuryError {
     /// Contains a description of what is wrong with the schema.
     #[error("Invalid schema: {0}")]
     InvalidSchema(Box<str>),
-}
-
-#[cfg(feature = "db")]
-impl From<sqlx_core::Error> for FuryError {
-    fn from(err: sqlx_core::Error) -> Self {
-        Self::Database(Arc::from(err.to_string()))
-    }
 }
 
 /// Result type alias for FuRy operations.

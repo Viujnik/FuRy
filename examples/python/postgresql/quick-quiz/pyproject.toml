@@ -1,0 +1,24 @@
+[project]
+name = "fury-quiz-example"
+version = "0.1.0"
+requires-python = ">=3.14,<3.15"
+dependencies = [
+    "asyncpg>=0.31,<1",
+    "fastapi>=0.115,<1",
+    "sqlalchemy[asyncio]>=2.0,<2.1",
+    "uvicorn>=0.34,<1",
+]
+
+[tool.uv]
+package = false
+
+[dependency-groups]
+codecs = [
+    "cbor2==6.3.0",
+    "fastavro==1.12.1",
+    "flatbuffers==25.12.19",
+    "grpcio-tools>=1.80,<2",
+    "msgpack==1.2.3",
+    "pyarrow==26.0.1",
+    "pyfory==1.7.8",
+]

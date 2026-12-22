@@ -5,12 +5,31 @@ use std::sync::Arc;
 
 use crate::conversion::python_to_sql_value;
 use crate::errors::fury_error_to_pyerr;
-use crate::get_global_registry;
-use crate::models::{create_py_model_instance, model_schema};
-use fury_core::db::executor::QueryExecutor;
-use fury_core::db::executor::SqlValue;
-use fury_core::db::pool::DatabasePool;
-use fury_core::error::FuryError;
+use crate::models::{create_py_model_instance, model_schema, parse_python_type};
+use crate::runtime_registry;
+use fury_core::schema::registry::FieldType;
+use fury_postgres::{DatabasePool, QueryExecutor, SqlValue};
+
+/// Bind SQL NULL using the same scalar type annotation as a FuRy model.
+#[pyclass(frozen)]
+pub(crate) struct SqlNull(pub(crate) FieldType);
+
+#[pymethods]
+impl SqlNull {
+    #[new]
+    fn new(annotation: &Bound<'_, PyAny>) -> PyResult<Self> {
+        let (ty, _) = parse_python_type(annotation)?;
+        if matches!(
+            ty,
+            FieldType::List(_) | FieldType::Map(..) | FieldType::Object(_)
+        ) {
+            return Err(pyo3::exceptions::PyTypeError::new_err(
+                "SQL NULL requires a scalar type",
+            ));
+        }
+        Ok(Self(ty))
+    }
+}
 
 /// Database connection and query executor for Python.
 ///
@@ -43,15 +62,20 @@ impl FuryDB {
     /// Returns `RuntimeError` if the connection fails or the database is unreachable.
     #[staticmethod]
     #[pyo3(signature = (connection_string, *, max_connections=None))]
-    fn connect(connection_string: &str, max_connections: Option<u32>) -> PyResult<Self> {
-        let pool = pyo3_async_runtimes::tokio::get_runtime()
-            .block_on(DatabasePool::connect_with_limit(
-                connection_string,
-                max_connections,
-            ))
+    fn connect(
+        py: Python<'_>,
+        connection_string: &str,
+        max_connections: Option<u32>,
+    ) -> PyResult<Self> {
+        let pool = py
+            .detach(|| {
+                pyo3_async_runtimes::tokio::get_runtime().block_on(
+                    DatabasePool::connect_with_limit(connection_string, max_connections),
+                )
+            })
             .map_err(fury_error_to_pyerr)?;
 
-        let registry = get_global_registry().clone();
+        let registry = runtime_registry().clone();
         let executor = Arc::new(QueryExecutor::new(pool, registry));
 
         Ok(Self { executor })
@@ -61,7 +85,7 @@ impl FuryDB {
     ///
     /// # Arguments
     ///
-    /// * `model_class` — Python class (must be registered in the global schema registry)
+    /// * `model_class` — a FuRy model class with fields matching the SQL aliases
     /// * `query` — SQL query with `$1`, `$2`, etc. placeholders
     /// * `args` — Optional list of query arguments
     ///
@@ -70,7 +94,7 @@ impl FuryDB {
     /// - `ValueError` if query returns 0 or more than 1 row
     /// - `ValueError` if schema is not found
     /// - `RuntimeError` if database query fails
-    #[pyo3(name = "fetch_one")]
+    #[pyo3(name = "fetch_one", signature = (model_class, query, args=None))]
     fn py_fetch_one<'py>(
         &self,
         py: Python<'py>,
@@ -85,52 +109,27 @@ impl FuryDB {
         let model_class_py: Py<PyAny> = model_class.unbind();
 
         future_into_py(py, async move {
-            let rows = executor
-                .execute_raw(&query, sql_args)
+            let record = executor
+                .fetch_record(&query, sql_args, &schema)
                 .await
                 .map_err(fury_error_to_pyerr)?;
 
-            if rows.len() != 1 {
-                return Err(fury_error_to_pyerr(FuryError::QueryResultRowMismatch {
-                    expected: 1,
-                    actual: rows.len(),
-                }));
-            }
-
-            let mut buffer = executor
-                .row_to_buffer(&rows[0], &schema)
-                .map_err(fury_error_to_pyerr)?;
-
-            buffer.finish().map_err(fury_error_to_pyerr)?;
-
-            Python::attach(|py| -> PyResult<Py<PyAny>> {
-                let model_class_bound = model_class_py.bind(py);
-                let instance: Py<PyAny> =
-                    create_py_model_instance(model_class_bound.clone(), &schema, &buffer)?;
-                Ok(instance)
-            })
+            Python::attach(|py| create_py_model_instance(model_class_py.bind(py), record))
         })
     }
 
-    /// Fetches all rows from the database and converts them to a list of Python model instances.
-    ///
-    /// # Arguments
-    ///
-    /// * `model_class` — Python class (must be registered in the global schema registry)
-    /// * `query` — SQL query with `$1`, `$2`, etc. placeholders
-    /// * `args` — Optional list of query arguments
-    ///
-    /// # Errors
-    ///
-    /// - `ValueError` if schema is not found
-    /// - `RuntimeError` if database query fails
-    #[pyo3(name = "fetch_all")]
+    /// Return a list of model instances in query order.
+    /// Bind values through args. Exceeding the page budget or a supplied
+    /// max_rows limit raises ValueError without returning partial results.
+    /// SQL or connection failures raise RuntimeError.
+    #[pyo3(name = "fetch_all", signature = (model_class, query, args=None, *, max_rows=None))]
     fn py_fetch_all<'py>(
         &self,
         py: Python<'py>,
         model_class: Bound<'py, PyAny>,
         query: String,
         args: Option<Bound<'py, PyList>>,
+        max_rows: Option<usize>,
     ) -> PyResult<Bound<'py, PyAny>> {
         let schema = model_schema(&model_class)?;
         let sql_args = parse_sql_args(args)?;
@@ -139,27 +138,17 @@ impl FuryDB {
         let model_class_py: Py<PyAny> = model_class.unbind();
 
         future_into_py(py, async move {
-            let rows = executor
-                .execute_raw(&query, sql_args)
+            let records = executor
+                .fetch_records(&query, sql_args, &schema, max_rows)
                 .await
                 .map_err(fury_error_to_pyerr)?;
-
-            let mut buffers = Vec::with_capacity(rows.len());
-            for row in rows {
-                let mut buffer = executor
-                    .row_to_buffer(&row, &schema)
-                    .map_err(fury_error_to_pyerr)?;
-                buffer.finish().map_err(fury_error_to_pyerr)?;
-                buffers.push(buffer);
-            }
 
             Python::attach(|py| -> PyResult<Py<PyAny>> {
                 let model_class_bound = model_class_py.bind(py);
                 let list = PyList::empty(py);
 
-                for buffer in buffers {
-                    let instance: Py<PyAny> =
-                        create_py_model_instance(model_class_bound.clone(), &schema, &buffer)?;
+                for record in records {
+                    let instance = create_py_model_instance(model_class_bound, record)?;
                     list.append(instance.bind(py))?;
                 }
 
@@ -201,7 +190,7 @@ impl FuryDB {
     /// # Errors
     ///
     /// - `RuntimeError` if database query fails
-    #[pyo3(name = "execute")]
+    #[pyo3(name = "execute", signature = (query, args=None))]
     fn py_execute<'py>(
         &self,
         py: Python<'py>,
@@ -218,7 +207,7 @@ impl FuryDB {
                 .map_err(fury_error_to_pyerr)?;
 
             Python::attach(|py| -> PyResult<Py<PyAny>> {
-                let py_int = (affected as i64).into_pyobject(py)?;
+                let py_int = affected.into_pyobject(py)?;
                 Ok(py_int.into_any().unbind())
             })
         })

@@ -1,0 +1,33 @@
+{
+  "leaderboard": {
+    "type": "array",
+    "items": {
+      "type": "record",
+      "name": "LeaderEntry",
+      "fields": [
+        {"name": "handle", "type": "string"},
+        {"name": "score", "type": "long"}
+      ]
+    }
+  },
+  "orders": {
+    "type": "array",
+    "items": {
+      "type": "record",
+      "name": "Order",
+      "fields": [
+        {"name": "order_id", "type": "long"},
+        {"name": "placed_at_ms", "type": "long"},
+        {"name": "buyer_name", "type": "string"},
+        {"name": "city", "type": "string"},
+        {"name": "status", "type": "string"},
+        {"name": "currency", "type": "string"},
+        {"name": "total_cents", "type": "long"},
+        {"name": "adjustment_cents", "type": "long"},
+        {"name": "item_count", "type": "long"},
+        {"name": "coupon", "type": ["null", "string"], "default": null},
+        {"name": "note", "type": ["null", "string"], "default": null}
+      ]
+    }
+  }
+}

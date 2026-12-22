@@ -1,0 +1,121 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <meta name="description" content="Заезды Assetto Corsa и обмен ghost-файлами">
+  <title>Hotlap Grid · Рекорды Assetto Corsa</title>
+  <link rel="stylesheet" href="/styles.css">
+  <script src="/app.js" defer></script>
+</head>
+<body>
+  <header class="top">
+    <div class="shell top-inner">
+      <a class="brand" href="/"><i aria-hidden="true"></i> Hotlap <span>Grid</span></a>
+      <nav aria-label="Разделы"><a href="#board">Рекорды</a><a href="#recent">Новые круги</a></nav>
+      <div class="actions">
+        <button id="theme" class="theme" type="button" aria-label="Переключить тему" title="Переключить тему">◐</button>
+        <a class="button" href="/auth/steam" id="steam">Войти через Steam</a>
+        <button type="button" id="account" hidden></button>
+      </div>
+    </div>
+  </header>
+
+  <main class="shell">
+    <section class="banner" aria-labelledby="title">
+      <img src="/track.webp" alt="" width="840" height="420" fetchpriority="low" decoding="async">
+      <div class="banner-content">
+        <p class="eyebrow">Assetto Corsa · PC</p>
+        <h1 id="title">Рекорды трасс</h1>
+        <p>Выбери трассу, скачай ghost соперника и попробуй улучшить время.</p>
+        <div class="actions">
+          <button type="button" class="primary" id="open-upload">Загрузить ghost</button>
+          <button type="button" class="banner-button" id="open-create">Добавить заезд</button>
+        </div>
+      </div>
+    </section>
+
+    <p id="notice" role="status" class="notice" hidden></p>
+    <div class="columns">
+      <section id="board" class="panel" aria-labelledby="board-title">
+        <header class="panel-header">
+          <h2 id="board-title">Таблица рекордов</h2>
+          <form id="filters" class="filters">
+            <label>Найти трассу <input type="search" name="q" id="filter" maxlength="80" placeholder="Например, Monza"></label>
+            <label>Заезд <select id="circuits" aria-label="Выбрать заезд"><option>Загружаем трассы…</option></select></label>
+          </form>
+          <p id="selection" class="selection" hidden>
+            <span id="circuit-version"></span>
+            <button type="button" id="copy-circuit" class="small">Копировать ID заезда</button>
+          </p>
+        </header>
+        <table>
+          <thead><tr><th scope="col">Место</th><th scope="col">Пилот</th><th scope="col">Круг</th><th scope="col">Ghost</th></tr></thead>
+          <tbody id="results"><tr><td class="empty" colspan="4">Загружаем результаты…</td></tr></tbody>
+        </table>
+      </section>
+
+      <aside>
+        <section class="panel" id="recent" aria-labelledby="recent-title">
+          <header class="panel-header"><h2 id="recent-title">Последние попытки</h2></header>
+          <ul id="activity" class="activity"></ul>
+          <p id="recent-empty" class="empty">Загружаем попытки…</p>
+        </section>
+        <section id="watcher" class="panel help" aria-labelledby="help-title">
+          <h2 id="help-title">Помощник для игры</h2>
+          <p>Помощник замечает обновлённый файл в папке GhostCar и предлагает отправить круг.</p>
+          <button id="pair-start" type="button">Подключить помощник</button>
+          <details>
+            <summary>Как поставить чужой ghost</summary>
+            <p>Проверь, что у тебя та же трасса, конфигурация и машина. Сохрани копию своего ghost перед заменой. Путь к файлу зависит от версии игры и CSP.</p>
+          </details>
+        </section>
+      </aside>
+    </div>
+  </main>
+
+  <dialog id="upload">
+    <form id="upload-form">
+      <header><h2>Загрузить ghost</h2><button type="button" data-close aria-label="Закрыть">×</button></header>
+      <p class="muted" id="upload-target"></p>
+      <label>Время круга <input name="time" required maxlength="9" placeholder="1:24.591"></label>
+      <label>Файл <input name="ghost" type="file" accept=".ghost,.gh" required></label>
+      <p class="muted">До 16 МиБ. Время останется заявленным пилотом.</p>
+      <p id="upload-error" class="notice error" role="alert" hidden></p>
+      <button class="primary" type="submit">Опубликовать круг</button>
+    </form>
+  </dialog>
+
+  <dialog id="create">
+    <form id="create-form">
+      <header><h2>Добавить заезд</h2><button type="button" data-close aria-label="Закрыть">×</button></header>
+      <label>Название трассы <input name="track" required maxlength="80" placeholder="Monza"></label>
+      <label>ID трассы <input name="track_id" required maxlength="80" placeholder="monza" pattern="[a-z0-9][a-z0-9._\-]*"></label>
+      <label>Конфигурация <input name="layout" value="default" required maxlength="80" pattern="[a-z0-9][a-z0-9._\-]*"></label>
+      <label>ID машины <input name="car" required maxlength="80" placeholder="ks_mazda_mx5_nd" pattern="[a-z0-9][a-z0-9._\-]*"></label>
+      <label>Версия или отпечаток сборки <input name="revision" required maxlength="80" placeholder="1.16.4" pattern="[a-z0-9][a-z0-9._\-]*"></label>
+      <p class="muted">Возьми ID из папок игры. Если папки у разных сборок называются одинаково, укажи разные версии или отпечатки.</p>
+      <p id="create-error" class="notice error" role="alert" hidden></p>
+      <button class="primary" type="submit">Создать заезд</button>
+    </form>
+  </dialog>
+
+  <dialog id="profile">
+    <form id="profile-form">
+      <header><h2>Профиль</h2><button type="button" data-close aria-label="Закрыть">×</button></header>
+      <label>Имя в рейтинге <input name="name" id="pilot-name" required maxlength="80"></label>
+      <div class="actions"><button type="submit" class="primary">Сохранить</button><button type="button" id="logout">Выйти</button></div>
+    </form>
+    <section class="pair">
+      <h3>Код помощника</h3>
+      <p class="muted">Код действует 24 часа и разрешает отправлять круги. Вставь его в локальное окно помощника.</p>
+      <div class="actions"><button type="button" id="issue-code">Получить код</button><button type="button" id="revoke-code">Отвязать помощников</button></div>
+      <input id="code" aria-label="Код помощника" readonly hidden>
+      <p id="profile-error" class="notice error" role="alert" hidden></p>
+    </section>
+  </dialog>
+
+  <noscript><p class="shell">Включи JavaScript для поиска трасс и публикации кругов.</p></noscript>
+</body>
+</html>

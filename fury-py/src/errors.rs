@@ -6,7 +6,8 @@ use pyo3::prelude::*;
 ///
 /// Maps each `FuryError` variant to the most appropriate Python exception type:
 /// - Database errors → `RuntimeError`
-/// - Encoding/buffer errors → `RuntimeError`
+/// - Invalid encoded data or resource limits → `ValueError`
+/// - Invalid buffer state → `RuntimeError`
 /// - Schema/field errors → `ValueError`
 /// - Row constraints mismatches → `ValueError`
 /// - Type mismatches → `TypeError`
@@ -41,7 +42,7 @@ pub fn fury_error_to_pyerr(err: FuryError) -> PyErr {
             expected,
             actual,
         } => PyTypeError::new_err(format!(
-            "Type mismatch on field '{}': expected {}, but database returned {}",
+            "Type mismatch on field '{}': expected {}, got {}",
             field, expected, actual
         )),
         FuryError::BufferNotFinished => {

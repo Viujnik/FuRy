@@ -27,20 +27,7 @@ pub(super) fn generate_all(
                 "case-insensitive generated filename collision".into(),
             ));
         }
-        for field in schema
-            .fields()
-            .iter()
-            .filter(|f| ts_primitive_type(f.field_type()).is_some())
-        {
-            if ["constructor", "_internal", "toBytes", "$record"].contains(&field.name()) {
-                return Err(CliError::ParseError(format!(
-                    "field '{}.{}' collides with generated API",
-                    schema.name(),
-                    field.name()
-                )));
-            }
-        }
-        generated.push((filename, generate_class_string(schema, class_name)));
+        generated.push((filename, generate_class_string(schema, class_name)?));
     }
 
     Ok(generated)
@@ -122,12 +109,8 @@ fn validate_identifier(name: &str) -> Result<(), CliError> {
     Ok(())
 }
 
-/// Maps a field to its base TypeScript type.
-///
-/// Returns `None` for composite types (List/Map/Object): they are silently
-/// skipped — no getters/setters, no TODO noise. Users who need them write
-/// custom accessors on top of the raw `WasmRecord` themselves.
-fn ts_primitive_type(field_type: &FieldType) -> Option<&'static str> {
+/// Returns the TypeScript type and WASM accessor pair for supported fields.
+fn wasm_accessors(field_type: &FieldType) -> Option<(&'static str, &'static str, &'static str)> {
     Some(match field_type {
         FieldType::Int8
         | FieldType::Int16
@@ -138,32 +121,18 @@ fn ts_primitive_type(field_type: &FieldType) -> Option<&'static str> {
         | FieldType::UInt32
         | FieldType::UInt64
         | FieldType::Float32
-        | FieldType::Float64 => "number",
-        FieldType::Bool => "boolean",
-        FieldType::String => "string",
-        FieldType::Bytes => "globalThis.Uint8Array",
-        FieldType::DateTime | FieldType::Date => "globalThis.Date",
-        _ => return None,
+        | FieldType::Float64 => ("number", "getNumber", "setNumber"),
+        FieldType::Bool => ("boolean", "getBool", "setBool"),
+        FieldType::String => ("string", "getString", "setString"),
+        FieldType::Bytes => ("globalThis.Uint8Array", "getBytes", "setBytes"),
+        FieldType::DateTime | FieldType::Date => ("globalThis.Date", "getDate", "setDate"),
+        FieldType::Uuid => ("string", "getUuid", "setUuid"),
+        FieldType::List(_) | FieldType::Map(_, _) | FieldType::Object(_) => return None,
     })
 }
 
-/// WASM boundary method pair for a primitive field type.
-fn wasm_methods(field_type: &FieldType) -> (&'static str, &'static str) {
-    match field_type {
-        FieldType::Bool => ("getBool", "setBool"),
-        FieldType::String => ("getString", "setString"),
-        FieldType::Bytes => ("getBytes", "setBytes"),
-        FieldType::DateTime | FieldType::Date => ("getDate", "setDate"),
-        _ => ("getNumber", "setNumber"),
-    }
-}
-
-/// Constructs the TypeScript class payload with getters and setters mapped to WASM boundary calls.
-///
-/// Only primitive fields get accessors. Nullable fields expose `T | null` on the
-/// getter (the WASM layer returns JS `null` for `FLAG_NONE`). Composite fields
-/// (List/Map/Object) are omitted entirely.
-fn generate_class_string(schema: &ModelSchema, name: &str) -> String {
+/// Renders accessors for every field or reports the field that prevents generation.
+fn generate_class_string(schema: &ModelSchema, name: &str) -> Result<String, CliError> {
     let mut code = String::with_capacity(2048);
     let schema_id = ts_string(schema.name());
 
@@ -192,12 +161,19 @@ fn generate_class_string(schema: &ModelSchema, name: &str) -> String {
 
     for field in schema.fields() {
         let field_name = field.name();
-
-        // Composite types: skip silently, no TODO spam.
-        let Some(base) = ts_primitive_type(field.field_type()) else {
-            continue;
+        if ["constructor", "_internal", "toBytes", "$record"].contains(&field_name) {
+            return Err(CliError::ParseError(format!(
+                "field '{}.{field_name}' collides with generated API",
+                schema.name(),
+            )));
+        }
+        let field_type = field.field_type();
+        let Some((base, getter, setter)) = wasm_accessors(field_type) else {
+            return Err(CliError::ParseError(format!(
+                "TypeScript generation does not support field '{}.{field_name}' of type {field_type}",
+                schema.name(),
+            )));
         };
-        let (getter, setter) = wasm_methods(field.field_type());
         let getter_type = if field.is_nullable() {
             format!("{base} | null")
         } else {
@@ -205,9 +181,24 @@ fn generate_class_string(schema: &ModelSchema, name: &str) -> String {
         };
 
         let key = ts_string(field_name);
+        writeln!(code).unwrap();
+        if matches!(field_type, FieldType::Int64 | FieldType::UInt64) {
+            writeln!(
+                code,
+                "    /** Throws outside the safe Number range. Use this.$record.getBigInt({key}) or this.$record.setBigInt({key}, value) for exact integers. */"
+            )
+            .unwrap();
+        }
+        // The Rust record rejects null for required fields. The generic WASM method
+        // cannot describe that schema-specific constraint in its signature.
+        let non_null = if matches!(field_type, FieldType::Uuid) && !field.is_nullable() {
+            "!"
+        } else {
+            ""
+        };
         writeln!(
             code,
-            "\n    public get [{key}](): {getter_type} {{ return this._internal.{getter}({key}); }}"
+            "    public get [{key}](): {getter_type} {{ return this._internal.{getter}({key}){non_null}; }}"
         )
         .unwrap();
         let clear_null = if field.is_nullable() {
@@ -230,7 +221,7 @@ fn generate_class_string(schema: &ModelSchema, name: &str) -> String {
     .unwrap();
     writeln!(code, "}}").unwrap();
 
-    code
+    Ok(code)
 }
 
 /// Escape a field name in a TypeScript string literal.

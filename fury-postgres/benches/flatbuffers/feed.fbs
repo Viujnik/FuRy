@@ -1,0 +1,12 @@
+// Generate with flatc 25.12.19 from fury-postgres, then format with rustfmt.
+// flatc --rust -o benches/flatbuffers benches/flatbuffers/feed.fbs
+table FeedRow {
+  id:long;
+  name:string (required);
+}
+
+table FeedPage {
+  rows:[FeedRow] (required);
+}
+
+root_type FeedPage;

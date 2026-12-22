@@ -1,0 +1,14 @@
+{
+  "name": "fury-bench-node",
+  "private": true,
+  "type": "module",
+  "version": "0.0.0",
+  "description": "Frontend page workloads across FuRy, JSON, MessagePack, and FlatBuffers.",
+  "scripts": {
+    "bench": "node --expose-gc run.mjs"
+  },
+  "dependencies": {
+    "@msgpack/msgpack": "3.0.0",
+    "flatbuffers": "25.9.23"
+  }
+}

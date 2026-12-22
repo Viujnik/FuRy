@@ -1,28 +1,112 @@
 use crate::errors::fury_error_to_pyerr;
-use crate::get_global_registry;
-use chrono::{Datelike, Timelike};
-use fury_core::encoder::buffer::BinaryRecord;
-use fury_core::encoder::value::ValueType;
-use fury_core::schema::registry::{FieldSchema, FieldType, ModelSchema};
-use pyo3::types::{PyAny, PyBytes, PyDict, PyList, PyType};
-use pyo3::{exceptions::PyValueError, prelude::*};
-use std::collections::HashMap;
+use crate::runtime_registry;
+use fury_core::encoder::{
+    DecodeLimits, buffer::BinaryRecord, limits::ValueBudget, value::ValueType,
+};
+use fury_core::schema::registry::{FieldSchema, ModelSchema, get_global_registry};
+use pyo3::types::{PyAny, PyBytes, PyDict, PyType};
+use pyo3::{
+    exceptions::{PyAttributeError, PyValueError},
+    prelude::*,
+};
 use std::sync::Arc;
-use std::sync::OnceLock;
+mod input;
+mod types;
 
-/// Cached reference to Python's `datetime.date` class for fast instantiation.
-static DATE_CLS: OnceLock<Py<PyAny>> = OnceLock::new();
-
-/// Cached reference to Python's `datetime.datetime` class for fast instantiation.
-static DATETIME_CLS: OnceLock<Py<PyAny>> = OnceLock::new();
+use input::{record_from_fields, to_value};
+pub(crate) use types::parse_python_type;
+use types::value_to_python;
 
 const DESCRIPTOR: &str = "__fury_model_descriptor__";
 
 #[pyclass(frozen)]
-struct ModelDescriptor(Arc<ModelSchema>);
+struct ModelDescriptor {
+    schema: Arc<ModelSchema>,
+    defaults: Vec<Option<Arc<ValueType>>>,
+}
 
-pub(crate) fn model_schema(model: &Bound<'_, PyAny>) -> PyResult<Arc<ModelSchema>> {
-    let descriptor = model
+#[pyclass]
+struct DecodedRecord(Option<BinaryRecord>);
+
+#[pyclass(frozen)]
+struct ModelField {
+    name: String,
+    default: Option<Arc<ValueType>>,
+}
+
+#[pymethods]
+impl ModelField {
+    fn __get__(
+        slf: &Bound<'_, Self>,
+        model: Option<PyRef<'_, BaseModel>>,
+        _owner: &Bound<'_, PyType>,
+    ) -> PyResult<Py<PyAny>> {
+        let property = slf.get();
+        let Some(model) = model else {
+            return match &property.default {
+                Some(default) => value_to_python(slf.py(), default),
+                None => Ok(slf.clone().into_any().unbind()),
+            };
+        };
+        let name = &property.name;
+        if let Some(value) = model.record.get_field_value(name) {
+            return value_to_python(slf.py(), &value);
+        }
+        if model
+            .record
+            .schema()
+            .find_field(name)
+            .is_some_and(FieldSchema::is_nullable)
+        {
+            return Ok(slf.py().None());
+        }
+        Err(PyAttributeError::new_err(format!(
+            "Field '{name}' not found"
+        )))
+    }
+
+    fn __set__(
+        &self,
+        mut model: PyRefMut<'_, BaseModel>,
+        value: &Bound<'_, PyAny>,
+    ) -> PyResult<()> {
+        model.update_field(&self.name, value)
+    }
+}
+
+fn field_default(
+    cls: &Bound<'_, PyType>,
+    field: &FieldSchema,
+    slot_descriptor_type: &Bound<'_, PyType>,
+    budget: &mut ValueBudget,
+) -> PyResult<Option<Arc<ValueType>>> {
+    let value = match cls.getattr(field.name()) {
+        Ok(value) => value,
+        Err(error) if error.is_instance_of::<PyAttributeError>(cls.py()) => return Ok(None),
+        Err(error) => return Err(error),
+    };
+    // Python installs a storage descriptor for each named slot. It supplies no value.
+    if value.get_type().is(slot_descriptor_type) {
+        return Ok(None);
+    }
+    let default = if let Ok(inherited) = value.cast::<ModelField>() {
+        inherited.get().default.clone()
+    } else {
+        Some(Arc::new(to_value(&value, field.field_type(), budget, 0)?))
+    };
+    if default.as_deref().is_some_and(|value| {
+        (!field.is_nullable() && value.is_none()) || !value.matches_type(field.field_type(), 0)
+    }) {
+        return Err(PyValueError::new_err(format!(
+            "Invalid default for field '{}'",
+            field.name()
+        )));
+    }
+    Ok(default)
+}
+
+fn model_descriptor<'py>(model: &Bound<'py, PyAny>) -> PyResult<Bound<'py, ModelDescriptor>> {
+    Ok(model
         .cast::<PyType>()?
         .getattr("__dict__")?
         .get_item(DESCRIPTOR)
@@ -32,8 +116,12 @@ pub(crate) fn model_schema(model: &Bound<'_, PyAny>) -> PyResult<Arc<ModelSchema
             } else {
                 err
             }
-        })?;
-    Ok(Arc::clone(&descriptor.cast::<ModelDescriptor>()?.get().0))
+        })?
+        .cast_into::<ModelDescriptor>()?)
+}
+
+pub(crate) fn model_schema(model: &Bound<'_, PyAny>) -> PyResult<Arc<ModelSchema>> {
+    Ok(Arc::clone(&model_descriptor(model)?.get().schema))
 }
 
 fn schema_id(class: &Bound<'_, PyType>, name: String) -> PyResult<String> {
@@ -59,41 +147,37 @@ fn schema_id(class: &Bound<'_, PyType>, name: String) -> PyResult<String> {
     Ok(id)
 }
 
-/// Base model layout for FuRy high-performance binary serialization.
-///
-/// Wraps sequential binary record payloads and provides direct, zero-copy field
-/// access by mapping lookups into pre-calculated boundaries.
+/// A Python model backed by a finished FuRy record.
+/// Each field read materializes just that field as a Python value.
 #[pyclass(subclass, skip_from_py_object)]
 pub struct BaseModel {
-    buffer: Vec<u8>,
-    field_offsets: HashMap<String, (usize, usize)>,
-    schema: Arc<ModelSchema>,
-}
-
-impl BaseModel {
-    /// Eagerly injects underlying record byte buffers and compiled offset metadata map layouts.
-    pub fn set_data(
-        &mut self,
-        buffer: Vec<u8>,
-        field_offsets: HashMap<String, (usize, usize)>,
-        schema: Arc<ModelSchema>,
-    ) {
-        self.buffer = buffer;
-        self.field_offsets = field_offsets;
-        self.schema = schema;
-    }
+    record: BinaryRecord,
 }
 
 #[pymethods]
 impl BaseModel {
-    /// Creates a new empty BaseModel instance.
+    /// Encode keyword fields, applying declared defaults and checking required fields.
     #[new]
-    fn new() -> Self {
-        Self {
-            buffer: Vec::new(),
-            field_offsets: HashMap::new(),
-            schema: Arc::new(ModelSchema::new("Unknown", vec![])),
+    #[classmethod]
+    #[pyo3(signature = (_decoded=None, /, **fields))]
+    fn new(
+        cls: &Bound<'_, PyType>,
+        _decoded: Option<PyRefMut<'_, DecodedRecord>>,
+        fields: Option<&Bound<'_, PyDict>>,
+    ) -> PyResult<Self> {
+        // from_bytes and database reads already own a validated, indexed record.
+        if let Some(mut decoded) = _decoded {
+            let record = decoded
+                .0
+                .take()
+                .ok_or_else(|| PyValueError::new_err("Record already consumed"))?;
+            return Ok(Self { record });
         }
+        let descriptor = model_descriptor(cls.as_any())?;
+        let descriptor = descriptor.get();
+        let record =
+            record_from_fields(Arc::clone(&descriptor.schema), &descriptor.defaults, fields)?;
+        Ok(Self { record })
     }
 
     /// Registers the model schema when a subclass is defined.
@@ -106,13 +190,7 @@ impl BaseModel {
         _cls: &Bound<'py, PyType>,
         _kwargs: Option<&Bound<'py, PyDict>>,
     ) -> PyResult<()> {
-        _cls.py();
         let name: String = _cls.getattr("__name__")?.extract()?;
-
-        if name == "BaseModel" || name == "FuryBaseModel" {
-            // Hardcored
-            return Ok(());
-        }
 
         let mro_result: PyResult<Vec<Bound<'py, PyType>>> = _cls
             .mro()
@@ -127,8 +205,28 @@ impl BaseModel {
             if let Ok(annotations_obj) = base_class.getattr("__annotations__")
                 && let Ok(dict) = annotations_obj.cast::<PyDict>()
             {
-                for (key, value) in dict.iter() {
+                // Resolve postponed annotations only when the class supplies them.
+                let hints = if dict
+                    .values()
+                    .iter()
+                    .any(|value| value.is_instance_of::<pyo3::types::PyString>())
+                {
+                    let options = PyDict::new(base_class.py());
+                    options.set_item("include_extras", true)?;
+                    Some(base_class.py().import("typing")?.call_method(
+                        "get_type_hints",
+                        (base_class,),
+                        Some(&options),
+                    )?)
+                } else {
+                    None
+                };
+                for (key, annotation) in dict.iter() {
                     let k: String = key.extract()?;
+                    let value = match &hints {
+                        Some(hints) => hints.get_item(&key)?,
+                        None => annotation,
+                    };
                     match ordered.iter_mut().find(|(name, _)| *name == k) {
                         Some(slot) => slot.1 = value,
                         None => ordered.push((k, value)),
@@ -136,23 +234,55 @@ impl BaseModel {
                 }
             }
         }
-        let mut fields: Vec<FieldSchema> = Vec::with_capacity(ordered.len());
+        let base = _cls.py().get_type::<BaseModel>();
+        let slot_descriptor_type = _cls
+            .py()
+            .import("types")?
+            .getattr("MemberDescriptorType")?
+            .cast_into::<PyType>()?;
+        let mut fields = Vec::with_capacity(ordered.len());
+        let mut defaults = Vec::with_capacity(ordered.len());
+        let mut budget = ValueBudget::default();
         for (field_name, py_type) in ordered {
+            if field_name.starts_with("__") || base.hasattr(field_name.as_str())? {
+                return Err(PyValueError::new_err(format!(
+                    "Reserved FuRy field '{field_name}'"
+                )));
+            }
             let (field_type, is_nullable) = parse_python_type(&py_type)?;
-            fields.push(FieldSchema::new(field_name, field_type, is_nullable));
+            let field = FieldSchema::new(field_name, field_type, is_nullable);
+            defaults.push(field_default(
+                _cls,
+                &field,
+                &slot_descriptor_type,
+                &mut budget,
+            )?);
+            fields.push(field);
         }
 
         let id = schema_id(_cls, name)?;
         let schema = Arc::new(ModelSchema::new(id.clone(), fields));
         let emit = std::env::var_os("FURY_EMIT_MODELS").is_some();
-        let registry = get_global_registry();
-        if id.contains('.') {
-            registry.register_stable_with_cache((*schema).clone(), emit)
+        let stable = id.contains('.');
+        if !emit {
+            runtime_registry().register_in_memory((*schema).clone(), stable)
+        } else if stable {
+            get_global_registry().register_stable_with_cache((*schema).clone(), true)
         } else {
-            registry.register_with_cache((*schema).clone(), emit)
+            get_global_registry().register_with_cache((*schema).clone(), true)
         }
         .map_err(fury_error_to_pyerr)?;
-        _cls.setattr(DESCRIPTOR, Py::new(_cls.py(), ModelDescriptor(schema))?)?;
+        for (field, default) in schema.fields().iter().zip(&defaults) {
+            let property = ModelField {
+                name: field.name().to_owned(),
+                default: default.clone(),
+            };
+            _cls.setattr(field.name(), Py::new(_cls.py(), property)?)?;
+        }
+        _cls.setattr(
+            DESCRIPTOR,
+            Py::new(_cls.py(), ModelDescriptor { schema, defaults })?,
+        )?;
 
         if emit {
             println!("__FURY_MODEL__:{id}");
@@ -163,243 +293,67 @@ impl BaseModel {
 
     /// Returns the raw binary buffer as Python bytes.
     fn to_bytes<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyBytes>> {
-        if self.buffer.is_empty() {
-            return Err(pyo3::exceptions::PyRuntimeError::new_err(
-                "Buffer is uninitialized",
-            ));
-        }
-        Ok(PyBytes::new(py, &self.buffer))
+        let bytes = self.record.as_bytes().map_err(fury_error_to_pyerr)?;
+        Ok(PyBytes::new(py, bytes))
     }
 
-    /// Gets a field value by name with zero-copy buffer access.
-    ///
-    /// This is called automatically when accessing attributes on the model.
-    /// It performs O(1) lookup in field_offsets and schema for maximum performance.
-    fn __getattr__(&self, name: &str, py: Python<'_>) -> PyResult<Py<PyAny>> {
-        let &(offset, len) = self.field_offsets.get(name).ok_or_else(|| {
-            pyo3::exceptions::PyAttributeError::new_err(format!("Field '{name}' not found"))
-        })?;
+    /// Read one complete v2/v3 frame. The returned model owns its Rust record.
+    #[classmethod]
+    fn from_bytes(cls: &Bound<'_, PyType>, data: &Bound<'_, PyBytes>) -> PyResult<Py<PyAny>> {
+        let limits = DecodeLimits::default();
+        let bytes = data.as_bytes();
+        if bytes.len() > limits.max_frame_bytes {
+            return Err(PyValueError::new_err("FuRy record exceeds the byte limit"));
+        }
+        let schema = model_schema(cls.as_any())?;
+        let record = BinaryRecord::from_raw_bytes_with_limits(bytes.to_vec(), &schema, limits)
+            .map_err(fury_error_to_pyerr)?;
+        for field in schema.fields() {
+            if !field.is_nullable() && record.get_field_offset(field.name()).is_none() {
+                return Err(PyValueError::new_err(format!(
+                    "Missing field '{}'",
+                    field.name()
+                )));
+            }
+        }
+        create_py_model_instance(cls.as_any(), record)
+    }
 
-        let field = self.schema.find_field(name).ok_or_else(|| {
-            pyo3::exceptions::PyAttributeError::new_err(format!(
-                "Field '{name}' not found in schema"
-            ))
-        })?;
-
-        let field_bytes = &self.buffer[offset..(offset + len)];
-
-        let value = ValueType::from_bytes(field_bytes, field.field_type()).ok_or_else(|| {
-            pyo3::exceptions::PyValueError::new_err(format!("Failed to parse field '{name}'"))
-        })?;
-
-        value_to_python(py, &value)
+    /// Change one field using the core editor. Other fields keep their encoded bytes.
+    fn update_field(&mut self, name: &str, value: &Bound<'_, PyAny>) -> PyResult<()> {
+        let record = &mut self.record;
+        let field = record
+            .schema()
+            .find_field(name)
+            .ok_or_else(|| PyAttributeError::new_err(format!("Field '{name}' not found")))?;
+        let value = to_value(value, field.field_type(), &mut ValueBudget::default(), 0)?;
+        record
+            .update_field(name, value)
+            .map_err(fury_error_to_pyerr)?;
+        record.finish().map_err(fury_error_to_pyerr)?;
+        Ok(())
     }
 }
 
 impl std::fmt::Debug for BaseModel {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("BaseModel")
-            .field("schema_name", &self.schema.name())
-            .field("buffer_len", &self.buffer.len())
-            .field("fields_count", &self.field_offsets.len())
+            .field("schema_name", &self.record.schema().name())
+            .field("buffer_len", &self.record.len())
             .finish()
     }
 }
 
-/// Creates a Python model instance from a binary record.
-///
-/// Extracts field offsets (NOT copies!) from the buffer and initializes
-/// the BaseModel with zero-copy access to the data.
-/// The schema is shared via Arc, avoiding duplication across instances.
+/// Move a Rust record and its existing lookup index to a Python model.
 pub fn create_py_model_instance(
-    model_class: Bound<'_, PyAny>,
-    schema: &Arc<ModelSchema>,
-    builder: &BinaryRecord,
+    model_class: &Bound<'_, PyAny>,
+    record: BinaryRecord,
 ) -> PyResult<Py<PyAny>> {
-    let instance = model_class.call0()?;
-
-    let mut field_offsets = HashMap::with_capacity(schema.fields_count());
-
-    for field in schema.fields() {
-        if let Some((offset, length)) = builder.get_field_offset(field.name()) {
-            field_offsets.insert(field.name().to_owned(), (offset, length));
-        }
-    }
-
-    let buffer_bytes = builder.as_bytes().map_err(fury_error_to_pyerr)?.to_vec();
-
-    let mut base_model: PyRefMut<BaseModel> = instance.extract()?;
-    base_model.set_data(buffer_bytes, field_offsets, Arc::clone(schema));
-    drop(base_model);
+    let py = model_class.py();
+    let decoded = Py::new(py, DecodedRecord(Some(record)))?;
+    let instance = py
+        .get_type::<BaseModel>()
+        .call_method1("__new__", (model_class, decoded))?;
 
     Ok(instance.unbind())
-}
-
-/// Global atomic cache container holding a pointer-assigned reference to the CPython `datetime.date` class metadata layout.
-///
-/// Thread-safe and initialized exactly once upon the first processed date field retrieval.
-fn get_date_cls(py: Python<'_>) -> PyResult<&Bound<'_, PyAny>> {
-    let cls = DATE_CLS.get_or_init(|| {
-        py.import("datetime")
-            .and_then(|m| m.getattr("date"))
-            .map(|c| c.unbind())
-            .expect("datetime module must be available")
-    });
-    Ok(cls.bind(py))
-}
-
-/// Global atomic cache container holding a pointer-assigned reference to the CPython `datetime.date` class metadata layout.
-///
-/// Thread-safe and initialized exactly once upon the first processed date field retrieval.
-fn get_datetime_cls(py: Python<'_>) -> PyResult<&Bound<'_, PyAny>> {
-    let cls = DATETIME_CLS.get_or_init(|| {
-        py.import("datetime")
-            .and_then(|m| m.getattr("datetime"))
-            .map(|c| c.unbind())
-            .expect("datetime.datetime module must be available")
-    });
-    Ok(cls.bind(py))
-}
-
-/// Converts a FuRy ValueType to a Python object.
-///
-/// Handles all supported types including primitives, strings, bytes,
-/// dates, UUIDs, and nested collections.
-fn value_to_python(py: Python<'_>, value: &ValueType) -> PyResult<Py<PyAny>> {
-    match value {
-        ValueType::None => Ok(py.None()),
-
-        ValueType::Int8(v) => Ok(v.into_pyobject(py)?.into_any().unbind()),
-        ValueType::Int16(v) => Ok(v.into_pyobject(py)?.into_any().unbind()),
-        ValueType::Int32(v) => Ok(v.into_pyobject(py)?.into_any().unbind()),
-        ValueType::Int64(v) => Ok(v.into_pyobject(py)?.into_any().unbind()),
-        ValueType::UInt8(v) => Ok(v.into_pyobject(py)?.into_any().unbind()),
-        ValueType::UInt16(v) => Ok(v.into_pyobject(py)?.into_any().unbind()),
-        ValueType::UInt32(v) => Ok(v.into_pyobject(py)?.into_any().unbind()),
-        ValueType::UInt64(v) => Ok(v.into_pyobject(py)?.into_any().unbind()),
-        ValueType::Float32(v) => Ok(v.into_pyobject(py)?.into_any().unbind()),
-        ValueType::Float64(v) => Ok(v.into_pyobject(py)?.into_any().unbind()),
-        ValueType::Bool(v) => {
-            let b: bool = *v;
-            let py_bool = b.into_pyobject(py)?;
-            Ok(py_bool.to_owned().into_any().unbind())
-        }
-        ValueType::String(v) => Ok(v.clone().into_pyobject(py)?.into_any().unbind()),
-        ValueType::Bytes(v) => Ok(PyBytes::new(py, v).into_any().unbind()),
-
-        ValueType::Date(d) => {
-            let py_date = get_date_cls(py)?.call1((d.year(), d.month(), d.day()))?;
-            Ok(py_date.unbind())
-        }
-        ValueType::DateTime(dt) => {
-            let py_dt = get_datetime_cls(py)?.call1((
-                dt.year(),
-                dt.month(),
-                dt.day(),
-                dt.hour(),
-                dt.minute(),
-                dt.second(),
-                dt.nanosecond() / 1000,
-            ))?;
-            Ok(py_dt.unbind())
-        }
-        ValueType::Uuid(u) => Ok(u.to_string().into_pyobject(py)?.into_any().unbind()),
-        ValueType::List(items) => {
-            let py_items = items
-                .iter()
-                .map(|item| value_to_python(py, item))
-                .collect::<PyResult<Vec<_>>>()?;
-
-            let list = PyList::new(py, py_items)?;
-            Ok(list.into_any().unbind())
-        }
-        ValueType::Map(entries) => {
-            let dict = PyDict::new(py);
-            for (key, value) in entries {
-                let py_key = value_to_python(py, key)?;
-                let py_value = value_to_python(py, value)?;
-                dict.set_item(py_key.bind(py), py_value.bind(py))?;
-            }
-            Ok(dict.into_any().unbind())
-        }
-        ValueType::Object(_) => Err(pyo3::exceptions::PyNotImplementedError::new_err(
-            "Nested models serialization not implemented",
-        )),
-    }
-}
-
-fn parse_python_type(type_obj: &Bound<'_, PyAny>) -> PyResult<(FieldType, bool)> {
-    let py = type_obj.py();
-    let typing = py.import("typing")?;
-    let get_origin = typing.getattr("get_origin")?;
-    let get_args = typing.getattr("get_args")?;
-
-    let origin = get_origin.call1((type_obj,))?;
-    let mut nullable = false;
-    let target = type_obj.clone();
-
-    if !origin.is_none() {
-        let args = get_args.call1((type_obj,))?;
-        let args = args.cast::<pyo3::types::PyTuple>()?;
-        let origin_name: String = origin
-            .getattr("__name__")
-            .and_then(|n| n.extract())
-            .unwrap_or_default();
-
-        match origin_name.as_str() {
-            "list" => {
-                let inner = args.get_item(0)?;
-                let (inner_type, _) = parse_python_type(&inner)?;
-                return Ok((FieldType::List(Box::new(inner_type)), nullable));
-            }
-            "dict" => {
-                let key = args.get_item(0)?;
-                let value = args.get_item(1)?;
-                let (key_type, _) = parse_python_type(&key)?;
-                let (val_type, _) = parse_python_type(&value)?;
-                return Ok((
-                    FieldType::Map(Box::new(key_type), Box::new(val_type)),
-                    nullable,
-                ));
-            }
-            "Union" | "UnionType" => {
-                let mut inner: Option<Bound<'_, PyAny>> = None;
-                for arg in args.iter() {
-                    if arg.is(py.get_type::<pyo3::types::PyNone>()) {
-                        nullable = true;
-                    } else if inner.replace(arg).is_some() {
-                        return Err(pyo3::exceptions::PyTypeError::new_err(
-                            "only unions of one supported type with None are supported",
-                        ));
-                    }
-                }
-                if let Some(t) = inner {
-                    let (ft, _) = parse_python_type(&t)?;
-                    return Ok((ft, nullable));
-                }
-            }
-            _ => {}
-        }
-    }
-
-    let module: String = target.getattr("__module__")?.extract().unwrap_or_default();
-    let name: String = target.getattr("__name__")?.extract().unwrap_or_default();
-
-    let f_type = match (module.as_str(), name.as_str()) {
-        ("builtins", "int") => FieldType::Int64,
-        ("builtins", "str") => FieldType::String,
-        ("builtins", "bool") => FieldType::Bool,
-        ("builtins", "float") => FieldType::Float64,
-        ("builtins", "bytes") | ("builtins", "bytearray") => FieldType::Bytes,
-        ("datetime", "datetime") => FieldType::DateTime,
-        ("datetime", "date") => FieldType::Date,
-        ("uuid", "UUID") => FieldType::Uuid,
-        _ => {
-            return Err(pyo3::exceptions::PyTypeError::new_err(format!(
-                "Unsupported Fury annotation: {module}.{name}"
-            )));
-        }
-    };
-
-    Ok((f_type, nullable))
 }

@@ -7,9 +7,9 @@ target=${CARGO_TARGET_DIR:-$repo/target}
 [[ "$target" = /* ]] || target="$repo/$target"
 export FURY_BENCH_PYTHON="$target/bindings/current/venv/bin/python"
 export FURY_BENCH_WASM="$target/bindings/current/wasm/fury_ts.js"
-npm ci --prefix benches/node --ignore-scripts --no-audit --no-fund
-node --test benches/node/benchmark.test.mjs
-node --expose-gc benches/node/check.mjs --smoke
+npm ci --prefix fury-ts/benches/page --ignore-scripts --no-audit --no-fund
+node --test fury-ts/tests/benchmark.test.mjs
+node --expose-gc fury-ts/benches/page/check.mjs --smoke
 
 if [[ -n "${BASE_SHA:-}" ]]; then
     git cat-file -e "$BASE_SHA^{commit}"
@@ -19,7 +19,7 @@ if [[ -n "${BASE_SHA:-}" ]]; then
         build=("$base/fury-ts" --target nodejs --out-dir "$base/wasm" --release)
         if [[ -f "$base/Cargo.lock" ]]; then build+=(-- --locked); fi
         CARGO_TARGET_DIR="$base/target" wasm-pack build "${build[@]}"
-        node --expose-gc benches/node/check.mjs --out "$target/benchmark-results" \
+        node --expose-gc fury-ts/benches/page/check.mjs --out "$target/benchmark-results" \
             --baseline-wasm "$base/wasm/fury_ts.js"
         exit
     fi
@@ -27,6 +27,6 @@ if [[ -n "${BASE_SHA:-}" ]]; then
 fi
 case "${GITHUB_EVENT_NAME:-}" in
     schedule|workflow_dispatch)
-        node --expose-gc benches/node/check.mjs --out "$target/benchmark-results"
+        node --expose-gc fury-ts/benches/page/check.mjs --out "$target/benchmark-results"
         ;;
 esac

@@ -28,15 +28,16 @@ fi
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 BENCH_ROOT="$(dirname "$HERE")"
+REPO="$(dirname "$BENCH_ROOT")"
 RESULTS="$BENCH_ROOT/results/$STAMP"
 PYTHON_BIN="${FURY_BENCH_PYTHON:-python3}"
 FAILURES=0
 
 # ── prerequisites ────────────────────────────────────────────────────────
 if [[ "$ONLY" != "rust" ]]; then
-    "$PYTHON_BIN" -c 'import fury, orjson, msgpack, asyncpg' 2>/dev/null || {
-        echo "ERROR: Python module 'fury' not importable." >&2
-        echo "       From repo root: python -m venv .venv && source .venv/bin/activate && (cd fury-py && maturin develop --release)" >&2
+    "$PYTHON_BIN" -c 'from fury import FuryDB; import orjson, msgpack, asyncpg' 2>/dev/null || {
+        echo "ERROR: the Python PostgreSQL binding or benchmark dependencies are unavailable." >&2
+        echo "       Build the Python wheel with the postgres feature and install fury-py/benches/postgresql/requirements.txt." >&2
         exit 2
     }
 fi
@@ -60,7 +61,7 @@ echo "→ env captured: $RESULTS/env.json"
 # the Python side so the payloads are exactly what the server would produce.
 if [[ "$ONLY" == "" || "$ONLY" == "node" ]]; then
     echo "→ generating fixtures"
-    (cd "$BENCH_ROOT/python" && "$PYTHON_BIN" -m run --emit-fixtures --fixture-dir "$RESULTS/fixtures")
+    (cd "$REPO/fury-py/benches/postgresql" && "$PYTHON_BIN" -m run --emit-fixtures --fixture-dir "$RESULTS/fixtures")
 fi
 
 # ── python ───────────────────────────────────────────────────────────────
@@ -71,12 +72,14 @@ if [[ "$ONLY" == "" || "$ONLY" == "python" ]]; then
         asyncpg_to_json_stdlib \
         asyncpg_to_json_orjson \
         asyncpg_to_msgpack \
+        asyncpg_to_flatbuffers \
         fury_to_models \
         fury_to_bytes \
+        fury_fetch_page \
         fury_to_models_read3
     do
         echo "   · $v"
-        (cd "$BENCH_ROOT/python" && \
+        (cd "$REPO/fury-py/benches/postgresql" && \
             "$PYTHON_BIN" -m run --variant "$v" --out "$RESULTS/python/$v.json") \
             || { echo "     (failed, continuing)" >&2; FAILURES=$((FAILURES + 1)); }
     done
@@ -85,7 +88,7 @@ fi
 # ── node ─────────────────────────────────────────────────────────────────
 if [[ "$ONLY" == "" || "$ONLY" == "node" ]]; then
     echo "→ node benchmarks"
-    npm ci --prefix "$BENCH_ROOT/node" --ignore-scripts --no-audit --no-fund
+    npm ci --prefix "$REPO/fury-ts/benches/page" --ignore-scripts --no-audit --no-fund
     for v in \
         json_parse_only \
         json_parse_read3 \
@@ -95,10 +98,14 @@ if [[ "$ONLY" == "" || "$ONLY" == "node" ]]; then
         msgpack_update_roundtrip \
         fury_construct_only \
         fury_construct_read3 \
-        fury_update_roundtrip
+        fury_update_roundtrip \
+        flatbuffers_open_view \
+        flatbuffers_view_read3 \
+        flatbuffers_decode_all \
+        flatbuffers_update_roundtrip
     do
         echo "   · $v"
-        (cd "$BENCH_ROOT/node" && \
+        (cd "$REPO/fury-ts/benches/page" && \
             node --expose-gc run.mjs --variant "$v" --out "$RESULTS/node/$v.json" --fixtures "$RESULTS/fixtures") \
             || { echo "     (failed, continuing)" >&2; FAILURES=$((FAILURES + 1)); }
     done
@@ -107,22 +114,12 @@ fi
 # ── rust ─────────────────────────────────────────────────────────────────
 if [[ "$ONLY" == "" || "$ONLY" == "rust" ]]; then
     echo "→ rust benchmarks (criterion)"
-    (cd "$BENCH_ROOT/rust" && \
-        CARGO_TARGET_DIR=./target cargo bench --locked --quiet -- --output-format bencher) \
+    (cd "$REPO" && \
+        CARGO_TARGET_DIR="$REPO/target" cargo bench --locked --quiet -p fury-core --bench core -- --output-format bencher) \
         | tee "$RESULTS/rust/criterion.txt"
 
-    # Criterion honors CARGO_TARGET_DIR, not cargo's --target-dir flag.
-    # Depending on whether benches/rust is a workspace member, the directory
-    # can land in one of two places. Search both, don't fail if neither exists.
-    CRIT_DIR=""
-    for cand in "$BENCH_ROOT/rust/target/criterion" "$BENCH_ROOT/../target/criterion"; do
-        if [[ -d "$cand" ]]; then
-            CRIT_DIR="$cand"
-            break
-        fi
-    done
-
-    if [[ -n "$CRIT_DIR" ]]; then
+    CRIT_DIR="$REPO/target/criterion"
+    if [[ -d "$CRIT_DIR" ]]; then
         echo "   estimates from: $CRIT_DIR"
         find "$CRIT_DIR" -name estimates.json -path '*/new/*' 2>/dev/null \
             -exec bash -c '

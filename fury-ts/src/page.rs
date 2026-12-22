@@ -1,8 +1,11 @@
 use crate::get_global_registry;
 use crate::record::MAX_SAFE_INTEGER;
 use fury_core::encoder::DecodeLimits;
-use fury_core::encoder::frame::FrameReader;
 use fury_core::encoder::value::ValueType;
+use fury_core::encoder::{
+    page::{PageReader, ScalarField},
+    row::ProjectedValue,
+};
 use fury_core::schema::registry::ModelSchema;
 use js_sys::{Array, BigInt, Date, JsString, Object, PropertyDescriptor, Reflect, Uint8Array};
 use std::sync::Arc;
@@ -24,7 +27,7 @@ pub(crate) fn decode_with_schema(
     max_rows: f64,
     exact: bool,
 ) -> Result<Array, JsValue> {
-    let mut limits = DecodeLimits::default();
+    let limits = DecodeLimits::default();
     if max_rows.fract() != 0.0 || !(0.0..=limits.max_collection_items as f64).contains(&max_rows) {
         return Err(JsValue::from_str("invalid page row limit"));
     }
@@ -40,8 +43,6 @@ pub(crate) fn decode_with_schema(
             "page decoder requires a scalar projection",
         ));
     }
-    limits.max_collection_items =
-        (max_rows as usize).min(limits.max_total_values / schema.fields_count().max(1));
     let prototype = Object::get_prototype_of(&Object::new());
     let keys = schema
         .fields()
@@ -58,41 +59,22 @@ pub(crate) fn decode_with_schema(
     descriptor.set_configurable(true);
     let rows = Array::new();
     let input = bytes.to_vec();
-    let mut rest = input.as_slice();
-    let mut remaining_fields = limits.max_total_values;
-    while !rest.is_empty() {
-        if rows.length() as usize >= limits.max_collection_items {
-            return Err(JsValue::from_str("page exceeds row limit"));
-        }
-        let size = rest
-            .first_chunk::<4>()
-            .ok_or_else(|| JsValue::from_str("truncated frame length"))?;
-        let size = u32::from_le_bytes(*size) as usize;
-        let (frame, tail) = rest
-            .split_at_checked(size)
-            .ok_or_else(|| JsValue::from_str("invalid frame length"))?;
-        let error = |err: fury_core::error::FuryError| JsValue::from_str(&err.to_string());
-        let mut reader = FrameReader::new(frame, &limits).map_err(error)?;
+    let error = |err: fury_core::error::FuryError| JsValue::from_str(&err.to_string());
+    let mut page = PageReader::new(&input, schema, max_rows as usize, &limits).map_err(error)?;
+    while let Some(mut reader) = page.next_frame().map_err(error)? {
         let row = Object::new();
-        while let Some(field) = reader.next_field(schema).map_err(error)? {
-            remaining_fields = remaining_fields
-                .checked_sub(1)
-                .ok_or_else(|| JsValue::from_str("page exceeds field limit"))?;
-            if let Some(index) = field.index {
-                let ty = schema.fields()[index].field_type();
-                let value = if let Some(text) = field.text {
-                    JsValue::from_str(text)
-                } else {
-                    let decoded = ValueType::from_bytes(field.payload, ty)
-                        .ok_or_else(|| JsValue::from_str("invalid field"))?;
-                    scalar_value(decoded, exact)?
+        while let Some(field) = reader.next_scalar(schema).map_err(error)? {
+            if let ScalarField::Known { index, value } = field {
+                let value = match value {
+                    ProjectedValue::Text(text) => JsValue::from_str(text),
+                    ProjectedValue::Bytes(bytes) => Uint8Array::from(bytes).into(),
+                    ProjectedValue::Owned(value) => scalar_value(value, exact)?,
                 };
                 let (key, inherited) = &keys[index];
                 set_field(&row, key, *inherited, &value, &descriptor)?;
             }
         }
         rows.push(&row);
-        rest = tail;
     }
     Ok(rows)
 }

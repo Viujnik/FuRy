@@ -28,4 +28,6 @@ try {
 
 Use `getBigInt` and `setBigInt` when working with exact Int64 or UInt64 fields on a record. JavaScript dates have millisecond precision. The WASM input buffer and objects returned to JavaScript live in different memory. Limit the body size before buffering it. Release a registry with `free()` when its client is finished with it.
 
-Existing applications can load their global registry with `loadRegistry` and use generated classes or global `decodePage`. The global decoder returns small 64-bit integers as numbers and larger ones as bigint. [Code generation](../fury-cli/README.md) · [A complete browser example](../examples/web/INTERNALS.md)
+Generated UUID properties are strings. An invalid UUID fails before changing the record. The TypeScript generator reports the model and field when it encounters a list, map or nested object.
+
+Existing applications can load their global registry with `loadRegistry` and use generated classes or global `decodePage`. The global decoder returns small 64-bit integers as numbers and larger ones as bigint. [Code generation](../fury-cli/README.md) · [A complete browser example](../examples/python/postgresql/browser-records/INTERNALS.md)

@@ -1,4 +1,15 @@
-# Query PostgreSQL from Python
+# FuRy for Python
+
+The base wheel exposes `BaseModel`. Build with the `postgres` feature to include `FuryDB`. Both variants expose the same model API.
+
+```sh
+FURY_PYTHON=python3.14 bash scripts/check-bindings.sh
+FURY_PY_POSTGRES=1 FURY_PYTHON=python3.14 bash scripts/check-bindings.sh
+```
+
+For a direct Maturin build, pass `--features extension-module` for models or `--features extension-module,postgres` to include the PostgreSQL client.
+
+## Query PostgreSQL
 
 Define a model for the columns an endpoint returns. For example, an account list can return a stable ID and a name.
 
@@ -25,10 +36,33 @@ async def first_page(org_id: int) -> bytes:
 
 Create the pool at startup. Pass an organization the caller may access. The SQL limit bounds the query and `max_rows` caps the number of frames written into the Python bytes object.
 
-Use `fetch_one` when you need exactly one row as a model. Use `fetch_all` for a bounded list of models, for example when Python needs to inspect each row. `execute` returns the number of affected rows. Coordinate multi-statement transactions in your database layer.
+Use `fetch_one` when you need exactly one row as a model. It reports the actual count when zero or multiple rows match. `fetch_all` returns models in query order and uses the same aggregate row, field and byte limits as `fetch_page`. Supply `max_rows` to lower the row limit. On a limit or cardinality violation, you get a `ValueError` without partial results. A driver failure raises `RuntimeError` and includes the PostgreSQL error code when available. `execute` returns the number of affected rows. Coordinate multi-statement transactions in your database layer.
 
 ## Describe the type you actually query
 
 Python `int` means signed 64-bit. A field declared `str | None` can hold SQL null. FuRy also supports booleans, bytes, dates, timestamps, floats, and UUID values. Project decimal amounts to exact integer cents when that matches the domain. Use a timezone-naive value for PostgreSQL `timestamp` and choose an explicit conversion for `timestamptz`.
 
+Use `from fury import SqlNull` and pass `SqlNull(str)` as an argument when the parameter should be a PostgreSQL text NULL. The type can also be `int`, `bytes`, `UUID` or another supported scalar annotation. A bare `None` continues to bind as a PostgreSQL `integer` NULL.
+
 Queries use the descriptor attached to the supplied Python class. The default wire schema name is the class name. If billing and shipping publish different orders in one registry, use distinct names such as `BillingOrder` and `ShippingOrder`. [Generate the client](../fury-cli/README.md)
+
+## In-memory models
+
+Declare fields once on a subclass. Construct the model with keyword values and use the same type to decode its bytes.
+
+```python
+from fury import BaseModel
+
+class User(BaseModel):
+    id: int
+    display_name: str
+    note: str | None
+
+row = User(id=42, display_name="Лин")
+restored = User.from_bytes(row.to_bytes())
+restored.update_field("display_name", "Ада")
+```
+
+Class field defaults apply when a keyword is omitted. Assignment to a declared field updates the frame using the same validation as `update_field`. A returned list or dictionary is a Python value. Assign it back to persist an in-place mutation. A missing nullable field in an older frame reads as `None`. Ordinary model imports keep schemas in memory. The CLI explicitly exports the registry for generated clients.
+
+Lists and maps use `list[T]` and `dict[K, V]`. Use `Annotated[int, "UInt64"]` or another core integer width when the default signed 64-bit `int` does not match the protocol. `Annotated[float, "Float32"]` selects single precision. UUID fields return `uuid.UUID` values. The serializer validates type, depth and size, and a failed update preserves the existing record.

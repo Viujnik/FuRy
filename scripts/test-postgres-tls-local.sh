@@ -33,4 +33,4 @@ printf 'local all all trust\nhostssl all all 127.0.0.1/32 trust\n' > "$cluster/d
 pg_ctl -D "$cluster/data" -l "$cluster/server.log" -w start \
     -o "-k $cluster -h 127.0.0.1 -p $port -c ssl=on -c ssl_cert_file=$cluster/server.crt -c ssl_key_file=$cluster/server.key"
 export FURY_TEST_TLS_PORT="$port" FURY_TEST_TLS_DIRECTORY="$cluster"
-cargo test --locked -p fury-core --test postgres_tls -- --ignored
+cargo test --locked -p fury-postgres --test postgres_tls -- --ignored
