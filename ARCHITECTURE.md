@@ -48,6 +48,8 @@ A **model** names a set of fields and types. A **codec** translates the native m
 
 Every backend binding should cover the same core types and operations, including single records, individual field access and updates, pages, and native database calls for supported adapters. Use the binding style natural to the language. Browser TypeScript focuses on model generation, bounded decoding and field access.
 
+See the [SDK contract](SDK_CONTRACT.md#stage-0-capability-baseline) for the observed implementation and target profile matrix by language, including Rust. The core exposes dynamic schemas and explicit record/page APIs. A typed application SDK, frame editing and collection parity are work packages with defined acceptance requirements. The [production-readiness baseline](BASELINE.md) records evidence, compatibility policy and pending profile decisions.
+
 | Contract | Python | Go | C++ | Browser TypeScript |
 | --- | --- | --- | --- | --- |
 | In-memory scalar records | Inherit `BaseModel`, pass keyword values, use `from_bytes` | `New[T]`, `Encode`, `Decode` | `FURY_MODEL`, `Codec<T>` | WASM records and generated types |
