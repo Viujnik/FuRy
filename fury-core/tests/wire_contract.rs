@@ -1,9 +1,68 @@
 mod support;
 
 use fury_core::encoder::{buffer::BinaryRecord, value::ValueType, DecodeLimits};
+use fury_core::error::FuryError;
 use fury_core::schema::registry::FieldType;
 use support::NESTED;
 use support::{id_schema, raw_frame, schema, ID42};
+
+#[test]
+fn restored_models_read_and_edit_historical_and_reordered_frames() {
+    for model in support::row_models() {
+        for (frame, id, qty) in [
+            (ID42, &b"\x01\x2a\0\0\0\0\0\0\0"[..], None),
+            (support::ROW_FRAMES[1], &b"\x56"[..], Some(&b"\x10"[..])),
+            (support::ROW_FRAMES[2], &b"\x56"[..], Some(&b"\x10"[..])),
+        ] {
+            let mut record = BinaryRecord::from_raw_bytes(frame.to_vec(), &model).unwrap();
+            assert_eq!(record.as_bytes().unwrap(), frame);
+            assert_eq!(record.get_field_bytes("id"), Some(id));
+            assert_eq!(record.get_field_value("id"), Some(ValueType::Int64(42)));
+            assert_eq!(record.get_field_bytes("qty"), qty);
+            assert_eq!(
+                record.get_field_value("qty"),
+                qty.map(|_| ValueType::Int64(7))
+            );
+            assert_eq!(record.get_field_bytes("missing"), None);
+            assert_eq!(record.get_field_value("missing"), None);
+            record.update_field("id", ValueType::Int64(43)).unwrap();
+            let edited = record.finish().unwrap().to_vec();
+            assert_eq!(edited.len(), if qty.is_some() { 17 } else { 11 });
+            assert_eq!(edited[5], 3);
+            assert!(matches!(
+                record.update_field("id", ValueType::Bool(true)),
+                Err(FuryError::TypeMismatch { .. })
+            ));
+            assert!(record.is_finished());
+            assert_eq!(record.as_bytes().unwrap(), edited);
+            let reread = BinaryRecord::from_raw_bytes(edited, &model).unwrap();
+            assert_eq!(reread.get_field_value("id"), Some(ValueType::Int64(43)));
+            assert_eq!(
+                reread.get_field_value("qty"),
+                qty.map(|_| ValueType::Int64(7))
+            );
+            assert_eq!(reread.get_field_bytes("qty"), qty);
+        }
+    }
+}
+
+#[test]
+fn restored_models_write_the_same_v3_frames_in_both_orders() {
+    let id = ("id", 42);
+    let qty = ("qty", 7);
+    for model in support::row_models() {
+        for (fields, expected) in [
+            ([id, qty], support::ROW_FRAMES[1]),
+            ([qty, id], support::ROW_FRAMES[2]),
+        ] {
+            let mut record = BinaryRecord::new(model.clone());
+            for (name, value) in fields {
+                record.set_field(name, ValueType::Int64(value)).unwrap();
+            }
+            assert_eq!(record.finish().unwrap(), expected);
+        }
+    }
+}
 
 #[test]
 fn golden_i64_agrees_in_both_directions() {

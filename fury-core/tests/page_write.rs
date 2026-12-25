@@ -1,3 +1,5 @@
+mod support;
+
 use fury_core::encoder::{
     page::{PageReader, PageWriter, ScalarField},
     row::ProjectedValue,
@@ -5,6 +7,32 @@ use fury_core::encoder::{
     DecodeLimits,
 };
 use fury_core::schema::registry::{FieldSchema, FieldType, ModelSchema};
+
+#[test]
+fn restored_models_resolve_scalar_slots_in_frame_order() {
+    let limits = DecodeLimits::default();
+    for model in support::row_models() {
+        for (frame, expected) in support::ROW_FRAMES.into_iter().zip([
+            &[(0, 42)][..],
+            &[(0, 42), (1, 7)],
+            &[(1, 7), (0, 42)],
+        ]) {
+            let mut page = PageReader::new(frame, &model, 1, &limits).unwrap();
+            let mut row = page.next_frame().unwrap().unwrap();
+            for &(slot, number) in expected {
+                assert!(matches!(
+                    row.next_scalar(&model).unwrap(),
+                    Some(ScalarField::Known {
+                        index,
+                        value: ProjectedValue::Owned(ValueType::Int64(value))
+                    }) if index == slot && value == number
+                ));
+            }
+            assert!(row.next_scalar(&model).unwrap().is_none());
+            assert!(page.next_frame().unwrap().is_none());
+        }
+    }
+}
 
 #[test]
 fn failed_rows_do_not_consume_bytes_or_row_budget() {

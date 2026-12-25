@@ -112,9 +112,8 @@ impl SchemaRegistry {
             .store(revision.saturating_add(1), Ordering::Release);
     }
 
-    fn save_schema(&self, mut schema: ModelSchema, cache: CachePolicy, stable: bool) -> Result<()> {
+    fn save_schema(&self, schema: ModelSchema, cache: CachePolicy, stable: bool) -> Result<()> {
         schema.validate()?;
-        schema.rebuild_field_index();
         let mut map = self.inner.schemas.write();
         if stable
             && map
@@ -201,16 +200,15 @@ impl SchemaRegistry {
 
     fn decode_cache(bytes: &[u8]) -> Result<Vec<ModelSchema>> {
         preflight_registry(bytes)?;
-        let mut schemas: Vec<ModelSchema> = bincode::DefaultOptions::new()
+        let schemas: Vec<ModelSchema> = bincode::DefaultOptions::new()
             .with_fixint_encoding()
             .with_limit(MAX_REGISTRY_BYTES as u64)
             .reject_trailing_bytes()
             .deserialize(bytes)
             .map_err(|e| invalid(format!("registry decoding: {e}")))?;
         let mut names = HashSet::with_capacity(schemas.len());
-        for schema in &mut schemas {
+        for schema in &schemas {
             schema.validate()?;
-            schema.rebuild_field_index();
             if !names.insert(schema.name().to_owned()) {
                 return Err(invalid("duplicate model name"));
             }

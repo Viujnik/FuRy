@@ -293,22 +293,33 @@ async fn checked_integer_ranges() {
 #[ignore = "requires a disposable PostgreSQL server"]
 async fn mapped_column_must_be_unambiguous() {
     let db = database().await;
-    let schema = field(FieldType::Int32, false);
+    let restored: Arc<ModelSchema> = Arc::new(
+        serde_json::from_str(
+            r#"{"name":"Result","fields":[{"name":"n","field_type":"Int32","nullable":false}]}"#,
+        )
+        .unwrap(),
+    );
     let duplicate = db
         .execute_raw("SELECT 1 AS n, 2 AS n", vec![])
         .await
         .unwrap();
-    assert!(db.row_to_buffer(&duplicate[0], &schema).is_err());
+    assert_eq!(duplicate.len(), 1);
     let extra = db
         .execute_raw("SELECT 42 AS n, 1 AS x, 2 AS x", vec![])
         .await
         .unwrap();
-    assert_eq!(
-        db.row_to_buffer(&extra[0], &schema)
-            .unwrap()
-            .get_field_value("n"),
-        Some(ValueType::Int32(42))
-    );
+    for schema in [field(FieldType::Int32, false), restored] {
+        assert!(matches!(
+            db.row_to_buffer(&duplicate[0], &schema),
+            Err(FuryError::Encoding(message)) if message.contains("Ambiguous result column 'n'")
+        ));
+        assert_eq!(
+            db.row_to_buffer(&extra[0], &schema)
+                .unwrap()
+                .get_field_value("n"),
+            Some(ValueType::Int32(42))
+        );
+    }
 }
 
 #[tokio::test]

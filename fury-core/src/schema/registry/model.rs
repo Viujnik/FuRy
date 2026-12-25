@@ -25,12 +25,29 @@ fn validate_type(ty: &FieldType, depth: usize) -> Result<()> {
 ///
 /// Contains the model name, field definitions, and a pre-computed index
 /// for fast field lookup by name.
+///
+/// Deserialization builds the index just like [Self::new]. Call [Self::validate]
+/// separately to check the descriptor before using it.
 #[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
+#[serde(from = "StoredModel")]
 pub struct ModelSchema {
     name: String,
     fields: Vec<FieldSchema>,
     #[serde(skip)]
     field_index: HashMap<String, usize>,
+}
+
+#[derive(serde::Deserialize)]
+#[serde(rename = "ModelSchema")]
+struct StoredModel {
+    name: String,
+    fields: Vec<FieldSchema>,
+}
+
+impl From<StoredModel> for ModelSchema {
+    fn from(stored: StoredModel) -> Self {
+        Self::new(stored.name, stored.fields)
+    }
 }
 
 impl ModelSchema {
@@ -103,12 +120,7 @@ impl ModelSchema {
         self.field_index.get(name).copied()
     }
 
-    pub(super) fn rebuild_field_index(&mut self) {
-        self.field_index = Self::build_field_index(&self.fields);
-    }
-
-    // Helper function to eagerly compile a fast O(1) field lookup index.
-    // Called from the constructor and from SchemaRegistry::register.
+    // The last occurrence wins until validation rejects a duplicate name.
     fn build_field_index(fields: &[FieldSchema]) -> HashMap<String, usize> {
         let mut index = HashMap::with_capacity(fields.len());
         for (i, field) in fields.iter().enumerate() {
