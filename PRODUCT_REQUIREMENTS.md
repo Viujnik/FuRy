@@ -2,12 +2,14 @@
 
 This is the normative project reference for the readiness programme. It covers libraries, optional integrations and consumers of a versioned release. The [SDK contract](SDK_CONTRACT.md) supplies the language scenarios and [baseline](BASELINE.md) records observations at `615eab2`. [Architecture decisions](ARCHITECTURE_DECISIONS.md) explain implementation choices. A proposal may use any internal representation, language, driver or third-party implementation that meets these outcomes and the compatibility obligations to existing users.
 
+The [design](docs/readiness/TARGET_ARCHITECTURE.md) selects the next release profile. The [task index](docs/readiness/README.md) binds decisions to acceptance, the [migration policy](docs/readiness/COMPATIBILITY.md) defines supported transitions and [routing](docs/readiness/TRACEABILITY.md) assigns responsibility for all source rows.
+
 ## Scope and interpretation
 
 A record is one model instance. A page is an ordered, bounded sequence of records. A profile identifies operations, types, language, optional adapter and supported versions. **M** is mandatory for each named release profile. **R** is a recommendation with a documented trade-off for deviations. **U** requires an owner decision or missing evidence before making the promise. **N/A** is excluded for the named scope with a recorded reason. These designations are distinct from a test result. An experimental implementation cannot by itself promote a profile to supported.
 
 * Required targets cover Rust, Python, Go, C++ and TypeScript scalar records, bounded backend page production and consumption, and bounded browser consumption. The PostgreSQL extension is independently selectable for the four backend languages. A consumer must be able to use records without a running database, web framework or ORM.
-* For browser consumers, direct database access is N/A. General browser encoding of pages, common collection and frame editing profiles, nested resolution, MongoDB and ClickHouse release support, and additional language/adapter pairs are U. Preserve existing documented uses throughout their compatibility window. Local examples have no external-service deployment guarantee.
+* Browser database access, browser page production, a shared collection/edit guarantee, nested resolution, additional bindings and production hosting are N/A for this library release. Keep documented existing edits and collection extensions compatible. MongoDB and ClickHouse are experimental Rust integrations with their own contract tests. Future deployment and regulated profiles remain U until selected.
 * Subsequent evidence records carry requirement ID, exact audit source/id where applicable, profile, tested revision, environment, commands, oracle, result, artifact and residual risk. Reopen applicability when scope changes. A passed scenario alone cannot establish compliance.
 
 ## Requirements and acceptance
@@ -34,11 +36,11 @@ The SDK column references SDK-01 through SDK-12. Stage numbers refer to the prod
 | P16 U then M if deployed | Service owner selects deployment boundary, authorization, session lifetime, logging, transport, storage quota and recovery guarantees. | Per included application, map selected ASVS rows, exercise approved user flows, file/DB consistency on failures, shared-file retention, recovery interval and resource ceilings (F06, F09). | 03,05,06,08,10 / 7 | ASVS-5.0.0/2.3.3, 5.2.4, 7.3.1 |
 | P17 R | Prefer existing language and driver behavior and small composable integrations when equivalent. Require reasons for maintaining custom code or accepting an extra runtime. | Compare end-user workflows, compatibility, maintenance surface, copied bytes and tests in the decision record. Revisit when evidence or adoption changes. | 10–12 / 1–8 | Rust-API-Guidelines/C-CUSTOM-TYPE, ATAM-2000/step-5 |
 
-### Fixed baselines and open decisions
+### Fixed baselines and release scope
 
 The [SDK matrix](SDK_CONTRACT.md#stage-0-capability-baseline) defines observed vs target combinations. Existing default limits include 16 MiB per frame and bounded page, 4,096 fields, 100,000 items and aggregate values per frame, depth 16, and a 4 MiB registry cache. Each interface names its own additional bounds. Keep transport limits, query limits and product budgets separate. Preserve declared Rust 1.94.1 build baseline, Go 1.22 declaration and C++20 requirement. See [platform evidence](BASELINE.md#supported-scope-and-prerequisites) for tested versions and unverified minima.
 
-U decisions belong to the product owner with the relevant component maintainer. Record cache failure policy at stage 1, database deadlines and empty-projection rules at 3, exact temporal and generated API migrations and optional profiles at 4, supported package targets at 6, web scope at 7 and workload, machine, traffic, duration, latency, throughput, memory and error budgets at 8. Stage 9 requires all applicable mandatory outcomes demonstrated or an explicit scoped disposition with owner and review date. Local timings set no service objective.
+Use tasks 1B, 3A–B, 4A–E, 6A, 7A and 8A for the selected cache, timeout, empty projection, client precision, packaging, example and engineering regression policies. Deployment-specific service objectives and external hosting remain outside this release. Future U decisions belong to the product owner with the relevant component maintainer. Stage 9 requires all applicable mandatory outcomes demonstrated or an explicit scoped disposition with owner and review date. Local timings set no service objective.
 
 ## Normative sources and traceability
 

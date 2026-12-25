@@ -1,5 +1,7 @@
 # FuRy architecture
 
+This page describes the implemented system. For the next release use the [target architecture](docs/readiness/TARGET_ARCHITECTURE.md), [compatibility policy](docs/readiness/COMPATIBILITY.md) and [implementation tasks](docs/readiness/README.md).
+
 FuRy has one Rust implementation of schemas and the wire format. A frame is a single encoded record. A page is an ordered sequence of frames. Language bindings call the core and convert values at the language boundary. A database adapter maps driver values into a FuRy schema and streams the result to the core writer.
 
 ```mermaid
@@ -46,9 +48,9 @@ Keep source in the language's usual layout, contract and defensive checks in the
 
 A **model** names a set of fields and types. A **codec** translates the native model values to and from a frame. A **frame** holds one record and supports field lookup and edits. A **page** is an ordered, bounded batch of frames. Applications declare models once in native code. Explicit stable schema IDs are optional. New writes use v3 and readers support v2.
 
-Every backend binding should cover the same core types and operations, including single records, individual field access and updates, pages, and native database calls for supported adapters. Use the binding style natural to the language. Browser TypeScript focuses on model generation, bounded decoding and field access.
+Every backend binding targets the shared scalar record, bounded page and enabled database operations. Distinguish ordinary edits to a materialized value from editing an encoded frame with unknown payload retention. Browser TypeScript focuses on generated models, bounded decoding and field access. Versioned exact bundles require explicit stable IDs.
 
-See the [SDK contract](SDK_CONTRACT.md#stage-0-capability-baseline) for the observed implementation and target profile matrix by language, including Rust. The core exposes dynamic schemas and explicit record/page APIs. A typed application SDK, frame editing and collection parity are work packages with defined acceptance requirements. The [production-readiness baseline](BASELINE.md) records evidence, compatibility policy and pending profile decisions.
+The [stage-0 matrix](SDK_CONTRACT.md#stage-0-capability-baseline) and [baseline](BASELINE.md) preserve earlier observations. The target adds a typed Rust path, keeps frame editing where already exposed and leaves collections outside the shared profile.
 
 | Contract | Python | Go | C++ | Browser TypeScript |
 | --- | --- | --- | --- | --- |

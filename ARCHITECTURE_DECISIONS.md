@@ -1,8 +1,8 @@
 # Architecture review and decisions
 
-Review dated 25 December 2026 against [c7f120b](https://github.com/Viujnik/FuRy/tree/c7f120b1dae3114b19f3007ef6afb7ac143da784). Runtime and fixtures match the [audited baseline](BASELINE.md) at `615eab2`. The [product requirements](PRODUCT_REQUIREMENTS.md) define the outcomes used for comparison. These decisions record recommendations, observed behavior and pending choices. Approval of a migration is separate.
+Review dated 25 December 2026 against [c7f120b](https://github.com/Viujnik/FuRy/tree/c7f120b1dae3114b19f3007ef6afb7ac143da784). Runtime and fixtures match the [audited baseline](BASELINE.md) at `615eab2`. The [product requirements](PRODUCT_REQUIREMENTS.md) define the outcomes used for comparison. This was the intermediate review. Its comparison tables preserve the alternatives and evidence available at that point. The [target decisions](docs/readiness/TARGET_ARCHITECTURE.md) and [task contracts](docs/readiness/README.md) supersede all tentative recommendations below.
 
-**Recommendation.** Keep the supported wire readers, existing writer and bindings during remediation. For a new endpoint whose consumers only need ordinary objects, evaluate direct JSON with explicit exact-value mappings first. Compare Protobuf for schema-first services and Arrow for column-oriented workloads. Editing is optional outside existing promises. The alternatives remain viable for narrower profiles. The evidence supports a local simplification of model reconstruction. The F05 persistence policy remains **OPEN**.
+**Decision for the next release.** Retain the single v2/v3 reader, v3 writer, native ABI 1 and optional drivers. Use Serde for schema reconstruction. Adopt explicit runtime registration and separate snapshot publication. The [compatibility policy](docs/readiness/COMPATIBILITY.md) governs removal and migration.
 
 ## Start with the operation
 
@@ -133,7 +133,7 @@ The duplicate-name control deserialized, failed explicit validation and failed r
 
 Before removing redundant rebuilding, prove all creation and clone paths, bounded cache preflight, validation timing, old fixtures and consumer behavior. Direct reconstruction would allocate index keys earlier, including for invalid raw inputs. A trusted direct Serde input is distinct from a bounded untrusted registry import. A 32-field release control (15 batches of 5,000, median per iteration) measured 1.487 µs including field clone and construction, 2.686 µs including construction, fresh registry, in-memory registration and lookup, and 2.516 µs for fresh registry, import and lookup. No fix or speedup was measured. F01 needs no change to the wire, ABI or F05 policy.
 
-## F05 — registry size and persistence (OPEN, owner decision pending)
+## F05 — registry size and persistence (design resolved)
 
 ### What the limit controls
 
@@ -184,7 +184,7 @@ As a scale check, applying the same scalar layout to the declared example names 
 | [Confluent Schema Registry](https://docs.confluent.io/platform/current/schema-registry/develop/api.html) | Registration by subject, versions and backend failure are visible service operations. Useful if authoritative shared publication becomes a product requirement. It adds network and availability dependencies. |
 | [Moka weighted capacity](https://docs.rs/moka/latest/moka/sync/struct.CacheBuilder.html) | A weight-based eviction policy fits a reconstructible cache. Evicting a sole authoritative descriptor would change lookup and generation semantics. |
 
-### Choices to take to the owner
+### Options compared
 
 | Option | Developer experience and failure visibility | Resource and data implications | Performance and compatibility |
 |---|---|---|---|
@@ -194,10 +194,10 @@ As a scale check, applying the same scalar layout to the declared example names 
 | D. Configure, raise or remove the byte limit | A lower local budget helps constrained consumers. A higher limit only postpones overflow. | Larger inputs increase allocation/copy exposure, lock time and stale-reader risk. Removing the cap loses a checked bound. | Tightening is viable as an explicit consumer setting. Larger artifacts fail older and WASM readers. Require negotiated versions, resource measurements and rollout first. |
 | E. Partition snapshots, use a remote registry or evict entries | Useful for independently versioned tenants. Requires explicit routing, availability, consistency and recovery semantics. | Per-part bounds need an aggregate memory policy. Eviction is acceptable only for reproducible derived state. | New storage/metadata and live operational dependencies. High migration and testing cost. No demonstrated current need. |
 
-**Proposal for discussion, not adopted.** Prefer A for legacy entry points and investigate C for high-cardinality workflows using the already separate runtime and export paths. The current cap protects existing readers and compatibility, while the tests show that useful in-memory work can continue without promising exportability. Changing `false` silently would change the observed contract. To decide, obtain actual schema-count/name/type distributions and peak update rates, test memory and startup on the weakest supported client, and measure writer lock hold time and reader p99 during export, rename failure and concurrent updates. Include replacement of an existing name, stable conflicts, two individually valid imports exceeding the combined budget, old cache recovery and wasm32. Decide which component owns durable publication, how stale state is signalled and which errors permit publication. F05 remains open until the owner selects a policy.
+**Selected design.** A for legacy entry points and C for new code. Keep one bounded export per bundle. Never turn a failed encode into an implicit memory success. A registration in the new API never claims persistence. The publisher owns the manifest and the complete snapshot. [1B](docs/readiness/tasks/1B.md) and [4D](docs/readiness/tasks/4D.md) specify tests and migration. Implementation is pending.
 
 ## Readiness sequence and migration trigger
 
-1. Stage 1 can address F01 independently by centralizing reconstruction and preserving existing bytes, signatures and validation timing. F05 remains a distinct owner decision. Stage 2 retains the dependency remediation recorded in the baseline.
-2. Stage 3 compares driver metadata and cancellation behavior. Stage 4 evaluates typed mappings and generated exact-value access. Stage 5 measures ownership and verifies header consistency. Stage 6 checks packages and public signatures. Stage 7 applies only to selected services. Stage 8 repeats workload-level experiments under approved budgets.
+1. Stage 1 restores the derived index and introduces explicit memory registration. Stage 2 independently addresses the dependency policy.
+2. Stages 3–6 deliver timed PostgreSQL connections, actual-row projection, exact typed SDKs, ABI checks and packages. Stage 7 is local-only. Stages 8–9 enforce regression and release evidence.
 3. Reopen a fundamental migration only if required outcomes cannot be met or a candidate wins on validated equivalent workflows and total maintenance cost. Submit exact profiles, five-language consumer evidence, dependency and packaging changes, support window and rollback plan for owner approval before modifying wire, ABI or public behavior. Then introduce parallel readers, versioned artifacts, offline fixture conversion and dual-read comparison, switch opt-in writers last, and preserve the matching old bundle for rollback. Never infer compatibility from similar field names alone.
