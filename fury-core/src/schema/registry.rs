@@ -70,6 +70,23 @@ impl SchemaRegistry {
         Self::default()
     }
 
+    /// Insert or replace a model in memory, without loading or exporting a cache.
+    ///
+    /// Clones share the change. Every success advances the revision once, even
+    /// for an identical model. Invalid schemas and new names beyond the model
+    /// limit return `InvalidSchema` without changing the registry.
+    pub fn insert(&self, schema: ModelSchema) -> Result<()> {
+        self.register_in_memory(schema, false)
+    }
+
+    /// Like [Self::insert], but reject a different descriptor under an existing name.
+    ///
+    /// Identity includes field order, names, types and nullability. A conflict
+    /// returns `InvalidSchema` and preserves the existing model and revision.
+    pub fn insert_stable(&self, schema: ModelSchema) -> Result<()> {
+        self.register_in_memory(schema, true)
+    }
+
     /// Registers a valid model and attempts to persist the native cache.
     pub fn register(&self, schema: ModelSchema) {
         if let Err(error) = self.register_with_cache(schema, false) {
@@ -78,7 +95,9 @@ impl SchemaRegistry {
     }
 
     /// Registers a valid model and persists the working-directory cache.
-    /// If `require_cache` is set, a failed write leaves the registry unchanged.
+    /// Encoding failure prevents registration in either mode. A failed native
+    /// write prevents registration if required, otherwise it logs and publishes
+    /// in memory. On wasm32 optional registration skips I/O and required fails.
     pub fn register_with_cache(&self, schema: ModelSchema, require_cache: bool) -> Result<()> {
         self.save_schema(schema, CachePolicy::for_export(require_cache), false)
     }
@@ -173,7 +192,11 @@ impl SchemaRegistry {
         Ok(())
     }
 
-    /// Encode the canonical fixed-width cache for the selected models.
+    /// Encode the selected models in name order into caller-owned bytes.
+    ///
+    /// Duplicate names, invalid schemas and output larger than
+    /// [Self::MAX_ENCODED_BYTES] return `InvalidSchema`. This operation does
+    /// not write files or modify a registry.
     pub fn encode_schemas<'a>(
         schemas: impl IntoIterator<Item = &'a ModelSchema>,
     ) -> Result<Vec<u8>> {
@@ -282,10 +305,16 @@ impl SchemaRegistry {
         names
     }
 
-    /// Returns a vector of all registered model schemas as Arc pointers.
+    /// Capture all current models in name order under one read lock.
+    ///
+    /// The returned Arcs retain their descriptors across later updates. Select
+    /// all requested names from this one capture before calling [Self::encode_schemas].
     #[must_use]
     pub fn get_all_schemas(&self) -> Vec<Arc<ModelSchema>> {
-        let mut schemas: Vec<_> = self.inner.schemas.read().values().cloned().collect();
+        let mut schemas: Vec<_> = {
+            let map = self.inner.schemas.read();
+            map.values().cloned().collect()
+        };
         schemas.sort_by(|a, b| a.name().cmp(b.name()));
         schemas
     }
@@ -312,4 +341,26 @@ fn write_cache(path: &Path, bytes: &[u8]) -> Result<()> {
 /// Create a schema error with its diagnostic text.
 fn invalid(message: impl Into<Box<str>>) -> FuryError {
     FuryError::InvalidSchema(message.into())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn revision_stays_saturated_across_successful_inserts() {
+        let registry = SchemaRegistry::default();
+        let observer = registry.clone();
+        registry
+            .inner
+            .revision
+            .store(usize::MAX - 1, Ordering::Relaxed);
+        registry.insert(ModelSchema::new("Row", vec![])).unwrap();
+        assert_eq!(observer.revision(), None);
+        registry
+            .insert_stable(ModelSchema::new("Row", vec![]))
+            .unwrap();
+        assert_eq!(observer.revision(), None);
+        assert_eq!(observer.len(), 1);
+    }
 }
