@@ -43,6 +43,20 @@ These are endpoint comparisons. Driver, server encoding and client work vary. Or
 
 A focused comparison on Node 20.19.5 used the three rows in the PostgreSQL fixture above. Compact JSON objects in field order `id, display_name, payload, note` with decimal ID strings and base64 payloads round-tripped exactly after BigInt and byte conversion. A bare JSON integer 9007199254740993 lost precision. JSON was 241 bytes (150 gzip-6), the existing cross-SDK page 185 (135 gzip-6), SHA-256 `f112f85d232ad524a91dbe65e5947abf92a4172beeb75df4133b4ef27155d377`. This measures representation size and JSON mapping, with previously verified FuRy bytes. It does not time the endpoint or test an alternative implementation of editing.
 
+### Forwarding through an older application
+
+The same PostgreSQL fixture allows a second comparison. The writer knows `id, display_name, payload, note`. An older consumer knows the first three fields, appends `!` to each name and forwards the rows. A current consumer checks exact IDs, bytes, revised names and the three note states (explicit null, empty string, nonempty Unicode). This is P02/P04/P09, scoped to Rust consumers of these inputs. The FuRy input was the actual cross-SDK page. The alternative encoders used the same ordered logical values.
+
+| Route | Initial bytes, three rows | Target of the check and result |
+|---|---|---|
+| FuRy v3, BinaryRecord | 185 | Editing with the earlier descriptor preserved all three encoded note payloads byte for byte. The current reader also recovered all values. |
+| Named MessagePack, rmp-serde with serde_bytes | 162 | Full typed round trip passed. Decoding as the earlier struct and serializing it discarded the extra key. The current optional field became None for all rows, losing both strings. |
+| Same named MessagePack, [Serde flatten](https://serde.rs/attr-flatten.html) and an extra map | 162 | The older consumer retained the key and all three values. This needs explicit storage and a suitable dynamic value domain. No proof of opaque byte preservation. |
+| Rust JSON value map | Size excluded | The same edit retained all logical values in Rust. This test used native Rust integer parsing and byte arrays. The browser-safe JSON mapping above is a separate representation. |
+| Tuple MessagePack / bincode 1.3.3 | 75 / 131 | Same-schema typed round trip passed. Positional size omits field names. Older-model forwarding was not tested for these layouts. |
+
+This comparison rules out treating naive typed reconstruction as an equivalent editor. It also shows an existing mechanism can cover logical forwarding for these values. The extra map used `serde_json::Value` for null and strings. It does not settle arbitrary binary extensions, duplicate names, absent fields, resource limits or exact payload preservation. Compare those separately before replacing the edit path. No timing rank follows from these lengths.
+
 ### Component decisions
 
 Cost labels refer to adoption here. Low is an internal substitution behind current tests. Medium needs new packaging, a parallel consumer or dedicated compatibility checks. High changes data, many callers or deployment. Counts below are physical source lines at the base, including comments and public headers, excluding tests, benches and examples, for tracked .rs, .go, .h, .hpp and .cpp files. They indicate review and maintenance surface. A replacement must count its generated code, adapters and runtime dependencies separately.
@@ -89,6 +103,35 @@ For a concrete Protobuf pilot, compare generated Rust [prost](https://docs.rs/pr
 The useful separation is the lifetime of values and ownership of failure. [FrameValue](fury-core/src/encoder/row.rs) is a small private trait with two concrete implementations and a statically dispatched writer. [ClickHouse](fury-clickhouse/src/lib.rs) uses a higher-ranked closure so projected values cannot outlive each cursor row. Different driver query types and async borrowing make a universal database trait costly without a concrete caller. Keep composition, typed errors, functions and closures. Use a trait when multiple concrete implementations actually share an operation and invariant. See [Rust composition and traits](https://doc.rust-lang.org/book/ch18-01-what-is-oo.html).
 
 The native [Cow](https://doc.rust-lang.org/std/borrow/enum.Cow.html) path moves a Rust-owned vector or copies borrowed input for a longer-lived result. The audit measured 81.395 vs 141.75 µs for ownership transfer vs two copies at 1,500 rows with 1 KiB payloads. The native caller still copies host-owned strings/bytes. A shared mutable map is justified for registry clones. The global registry and implicit filesystem effects are separate conveniences with real isolation costs. Preserve compatible callers while favoring scoped access for new consumers.
+
+## F01 — restoration dependencies (read-only)
+
+Scope is P01, P03–P05, P08–P09, SDK-01/02/04/05/09 and CWE-5.1/CWE-440. Page and query dependencies involve SDK-03 and SDK-08. The defect is local to construction of the runtime descriptor. The following signatures describe the existing Rust surface at the review base. They introduce no new promises.
+
+| Current operation | Observable behavior |
+|---|---|
+| `ModelSchema::new(name: impl Into<String>, fields: Vec<FieldSchema>) -> Self` | Consumes the ordered descriptors, indexes owned names immediately, does not call validate. |
+| `validate(&self) -> Result<()>` | Checks names, duplicate fields, count and nested types. Returns FuryError::InvalidSchema on violation. No mutation. |
+| `field_index(&self, name: &str) -> Option<usize>` and `find_field(&self, name: &str) -> Option<&FieldSchema>` | Both consult the map. A successful descriptor reference borrows self. An absent key yields None. |
+| `Deserialize<'de>::deserialize<D>(deserializer: D) -> Result<Self, D::Error> where D: Deserializer<'de>` | Derived implementation reads name and fields. [Serde skip](https://serde.rs/field-attrs.html) defaults the omitted map to empty. Structural decoding and model validation are separate. |
+| `register_in_memory(&self, schema: ModelSchema, stable: bool) -> Result<()>` and `import_cache(&self, bytes: &[u8]) -> Result<()>` | Validate and rebuild before publication. A successful insertion publishes an Arc owned by the registry. Previously returned Arcs remain separate. Errors use the [FuRy alias](fury-core/src/error.rs), unlike the generic Serde error above. |
+
+[ModelSchema](fury-core/src/schema/registry/model.rs) lines 28–48, 51–69, 93–118 and 159–167 explain why equality and successful validation cannot detect the missing index. Both rely on the stored descriptors for their checks. Cloning the broken model copies the empty map. [Registration and cache decoding](fury-core/src/schema/registry.rs) lines 115–117 and 202–219 rebuild it. Registering a clone leaves the original unchanged.
+
+An external release consumer used schema Row with required Int64 fields id and qty. Inputs were the [historical v2 id=42](fury-core/tests/fixtures/v2-id42.fury) and two v3 frames with id=42, qty=7 written in opposite orders. In all 15 combinations validation, equality, direct reserialization and canonical cache encoding agreed. The control changed id to 43 and reread the frame, checking qty where present.
+
+| Schema construction | Scalar slots v2 / ordered v3 / reversed v3 | Record read and update across all three frames |
+|---|---|---|
+| Constructor, registration of a JSON clone, cache import | [0] / [0,1] / [1,0] | 42, then 43. Other value retained. |
+| Direct JSON, direct bincode | [0] / [0,1] / [unknown,unknown] | None for typed read and raw bytes. FieldNotFound on update. Finished bytes unchanged. |
+
+* [FrameReader](fury-core/src/encoder/frame.rs) lines 121–128 recognizes positional matches first. Reordering needs the name map. [PageFrame](fury-core/src/encoder/page.rs) lines 100–122 returns Unknown if no slot was found. [Row writing](fury-core/src/encoder/row.rs) iterates fields and can succeed despite the empty map.
+* [BinaryRecord](fury-core/src/encoder/buffer.rs) lines 147–168 and [update_field](fury-core/src/encoder/buffer/edit.rs) lines 22–30 always look up the name. Testing ordered page reads alone misses both consequences.
+* [PostgreSQL projection](fury-postgres/src/projection.rs) lines 52–62 consults find_field to decide whether to test alias ambiguity. A directly restored Rust descriptor can change this branch. This is a source-level dependency to test with a real nonempty result, separate from F04 on empty results. No new database run is claimed. [Python](fury-py/src/models.rs) and [C handles](fury-ffi/src/schema.rs) use the constructor. [WASM](fury-ts/src/lib.rs) imports registries. These paths do not establish that all SDKs exhibit the direct Rust failure.
+
+The duplicate-name control deserialized, failed explicit validation and failed registration without changing the existing model or revision. Preserve that distinction. Compare a private two-field Serde representation delegating to new with a manual Deserialize using the same representation. Preserve the Serde container name, name/fields order and unknown-field behavior. A fallible conversion that rejects duplicates earlier changes observed semantics. Serializing the map changes stored bytes and duplicates authority. Linear search on every miss makes negative lookups proportional to schema width and masks the construction defect.
+
+Before removing redundant rebuilding, prove all creation and clone paths, bounded cache preflight, validation timing, old fixtures and consumer behavior. Direct reconstruction would allocate index keys earlier, including for invalid raw inputs. A trusted direct Serde input is distinct from a bounded untrusted registry import. A 32-field release control (15 batches of 5,000, median per iteration) measured 1.487 µs including field clone and construction, 2.686 µs including construction, fresh registry, in-memory registration and lookup, and 2.516 µs for fresh registry, import and lookup. No fix or speedup was measured. F01 needs no change to the wire, ABI or F05 policy.
 
 ## F05 — registry size and persistence (OPEN, owner decision pending)
 
