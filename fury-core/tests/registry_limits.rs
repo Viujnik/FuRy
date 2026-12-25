@@ -1,3 +1,8 @@
+#[cfg(not(target_arch = "wasm32"))]
+#[path = "registry_limits/native.rs"]
+mod native;
+#[path = "registry_limits/snapshots.rs"]
+mod snapshots;
 mod support;
 
 use fury_core::error::FuryError;
