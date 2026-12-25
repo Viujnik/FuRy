@@ -1,6 +1,6 @@
 # FuRy implementation roadmap
 
-Design only, following the review at f8680ae. All tasks below are pending. Start with **[1A](tasks/1A.md)**. [2A](tasks/2A.md) can run in parallel. The baseline exception does not apply to either. No task grants permission to merge, release or change a public contract outside its named delta.
+The design follows the review at f8680ae. [1A](tasks/1A.md) has [local implementation evidence](evidence/1A.md). The next sequential task is **[1B](tasks/1B.md)**. [2A](tasks/2A.md) can run in parallel. The baseline exception does not apply. No task grants permission to merge, release or change a public contract outside its named delta.
 
 [Target architecture](TARGET_ARCHITECTURE.md) · [Compatibility and migration](COMPATIBILITY.md) · [Product requirements](../../PRODUCT_REQUIREMENTS.md) · [SDK contract](../../SDK_CONTRACT.md) · [Baseline](../../BASELINE.md) · [Evidence](../../ARCHITECTURE_DECISIONS.md)
 

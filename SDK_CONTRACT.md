@@ -2,7 +2,9 @@
 
 Status: production-readiness baseline and target contract. Current API observations describe the audited source committed as `615eab2df58fbcf4c04fcba597723c33d6d299fd` on `feat/rust-bindings` (parent `67ea2cee6cf57176bf6df914ff259f35d387e03d`). Target requirements become supported guarantees only after implementation and conformance testing.
 
-**Current design, implementation pending.** Sections 2–3 preserve the observed baseline and original scope options. The [target profile](docs/readiness/TARGET_ARCHITECTURE.md#product-boundary) and [migration policy](docs/readiness/COMPATIBILITY.md) supersede the earlier pending choices. SDK-01 through SDK-12 remain acceptance requirements.
+Sections 2–3 preserve the observed baseline and original scope options. The [target profile](docs/readiness/TARGET_ARCHITECTURE.md#product-boundary) and [migration policy](docs/readiness/COMPATIBILITY.md) supersede the earlier pending choices. SDK-01 through SDK-12 remain acceptance requirements.
+
+**Implemented delta for 1A.** Rust `ModelSchema` restores its name index on successful Serde decoding. Semantic validation remains explicit for direct callers and precedes registry publication. The stored shape, cache format and frame versions are preserved. [Contract](docs/readiness/tasks/1A.md#public-contract) · [Local evidence](docs/readiness/evidence/1A.md)
 
 ### Normative operation sheets for the next release
 

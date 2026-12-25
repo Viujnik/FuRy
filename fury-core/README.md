@@ -7,6 +7,14 @@ cargo run --locked -p fury-example-roundtrip
 cargo doc --locked --open --no-deps -p fury-core
 ```
 
+## Restoring a model
+
+`ModelSchema::new` and direct Serde deserialization build the same name index once from the ordered fields. JSON and bincode store only `name` and `fields`. For a valid model, `field_index` returns the zero-based slot and `find_field` borrows the descriptor. Both return `None` on a miss. Names are case-sensitive.
+
+Use direct deserialization for trusted data. Structural errors come from the deserializer. Unknown JSON keys are ignored. Call `validate()` for semantic errors. A duplicate name resolves to its last slot until validation returns `InvalidSchema`. Even an invalid descriptor can allocate index keys during decoding.
+
+For registry bytes, `SchemaRegistry::import_cache` checks the fixed-width bincode layout before deserialization. The limits are 4 MiB, 4,096 models, 4,096 fields per model, 1–255 UTF-8 bytes per name and type depth 16 from root depth zero. Import validates the complete set before publication. Failed validation during registration or import preserves the prior entries and revision. [Restoration tests](tests/registry_limits.rs) · [Tested versions and results](../docs/readiness/evidence/1A.md)
+
 ## Record lifecycle
 
 Define a `ModelSchema` with named, typed fields and top-level nullability. Create a `BinaryRecord`, write fields, and call `finish()` before exporting bytes. `from_raw_bytes(Vec<u8>, &schema)` takes ownership of a complete frame, validates known fields, and indexes offsets without materializing their values.

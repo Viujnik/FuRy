@@ -4,6 +4,8 @@ The Rust PostgreSQL adapter owns the pool, SQL parameter binding and row project
 
 Use bound values and unique SQL aliases matching the model fields. Apply `ORDER BY` and `LIMIT` in the query and set the page row limit as well. The page limit caps client output. Configure a database statement timeout if server work needs a deadline. Use `DatabasePool::from_pool` to reuse an application-configured SQLx pool.
 
+For a nonempty result, `QueryExecutor::row_to_buffer` rejects a repeated alias matching a model field with `FuryError::Encoding` before returning a record. This check also applies to a model restored directly from JSON. Repeated aliases outside the model are ignored. [Projection test and versions](../docs/readiness/evidence/1A.md)
+
 For a typed SQL null use `SqlValue::TypedNull` with the corresponding FuRy `FieldType`. The adapter adds a comment using the bound type IDs to separate SQLx cache entries for different parameter types. Values stay in the bind arguments.
 
 ```sh

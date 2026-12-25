@@ -30,6 +30,12 @@ The authoritative [index](../../PRODUCT_REQUIREMENTS.md#complete-audit-key-index
 | OSV-npm | 1 | 2A | All selected lockfiles. |
 | CWE-5.1 | 985 | 1A, 1B, 3A, 3B, 4A, 4D, 5A, 7A, 9A | Route by P and recorded scenario. Classification only. Preserve untriaged rows. |
 
+## Task evidence
+
+| Task | Profile and operation | Evidence |
+|---|---|---|
+| 1A | Rust schema restoration, registry import, scalar record and page, PostgreSQL projection | [F01 controls, exact keys and release measurements](evidence/1A.md) |
+
 ## Finding ownership
 
 | Finding | Owner | Evidence for closure or disposition |
