@@ -8,6 +8,8 @@ Sections 2–3 preserve the observed baseline and original scope options. The [t
 
 **Implemented delta for 1B.** Rust `SchemaRegistry::insert` and `insert_stable` register in memory. Use one `get_all_schemas` capture and `encode_schemas` for a selected snapshot of up to 4 MiB. The caller owns publication and the legacy cache calls retain their failure policies. [Contract](docs/readiness/tasks/1B.md#public-contract) · [Local evidence](docs/readiness/evidence/1B.md)
 
+**Implemented delta for 3A.** Rust, Python, Go and C++ expose timed PostgreSQL pools with separate acquisition and statement limits. ABI 1 adds `fury_pg_connect_timed`. Existing connect calls retain the driver and server policies. Rust and Python support awaitable shutdown. Go drains readers in `Close`. C++ and C require all calls to return before releasing the handle. [Contract](docs/readiness/tasks/3A.md#public-contract) · [Local evidence](docs/readiness/evidence/3A.md)
+
 ### Normative operation sheets for the next release
 
 | Contract | Signature, bounds, errors and acceptance |

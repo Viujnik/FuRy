@@ -24,7 +24,7 @@ class User(BaseModel):
     display_name: str
 
 
-db = FuryDB.connect(database_url, max_connections=4)
+db = FuryDB.connect_timed(database_url, 4, 2000, 5000)
 
 
 async def first_page(org_id: int) -> bytes:
@@ -36,7 +36,11 @@ async def first_page(org_id: int) -> bytes:
     )
 ```
 
-Create the pool at startup. Pass an organization the caller may access. The SQL limit bounds the query and `max_rows` caps the number of frames written into the Python bytes object.
+Create the pool at startup. Both connect calls are synchronous. Use `await asyncio.to_thread(FuryDB.connect_timed, database_url, 4, 2000, 5000)` to keep an event loop responsive. The arguments set pool size, acquisition time and server statement time in milliseconds. Each integer must be in 1..2147483647. Invalid settings raise `ValueError`, wrong types raise `TypeError`, and values outside the unsigned 32-bit representation raise `OverflowError`. The original `connect` keeps driver and server defaults.
+
+Await `db.close()` in a `finally` block at shutdown. It stops new acquisitions and waits for existing leases. After cancelling a close waiter, call `await db.close()` again. Cancelling a query waiter raises `asyncio.CancelledError`. The server may continue until its statement timeout, and the write outcome can be uncertain. Check the [pool contract and tested versions](../docs/readiness/evidence/3A.md).
+
+Pass an organization the caller may access. The SQL limit bounds the query and `max_rows` caps the number of frames written into the Python bytes object.
 
 Use `fetch_one` when you need exactly one row as a model. It reports the actual count when zero or multiple rows match. `fetch_all` returns models in query order and uses the same aggregate row, field and byte limits as `fetch_page`. Supply `max_rows` to lower the row limit. On a limit or cardinality violation, you get a `ValueError` without partial results. A driver failure raises `RuntimeError` and includes the PostgreSQL error code when available. `execute` returns the number of affected rows. Coordinate multi-statement transactions in your database layer.
 
