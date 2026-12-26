@@ -13,25 +13,33 @@ async fn checks_encryption_and_peer_identity() {
         )
     };
 
-    let pool = DatabasePool::connect(&url("localhost", "root"))
-        .await
-        .unwrap();
-    let encrypted: bool = query_scalar("SELECT ssl FROM pg_stat_ssl WHERE pid = pg_backend_pid()")
-        .fetch_one(pool.inner())
-        .await
-        .unwrap();
-    assert!(encrypted);
-    pool.inner().close().await;
+    for timed in [false, true] {
+        let connect = |url: String| async move {
+            if timed {
+                DatabasePool::connect_timed(&url, 1, 3000, 250).await
+            } else {
+                DatabasePool::connect(&url).await
+            }
+        };
+        let pool = connect(url("localhost", "root")).await.unwrap();
+        let encrypted: bool =
+            query_scalar("SELECT ssl FROM pg_stat_ssl WHERE pid = pg_backend_pid()")
+                .fetch_one(pool.inner())
+                .await
+                .unwrap();
+        assert!(encrypted);
+        pool.close().await;
 
-    for (host, ca) in [("127.0.0.1", "root"), ("localhost", "other")] {
-        match DatabasePool::connect(&url(host, ca)).await {
-            Ok(_) => panic!("verify-full accepted the invalid host or CA"),
-            Err(error) => assert!(
-                matches!(&error, FuryError::Database(message) if matches!(
-                    message.as_ref(), "PostgreSQL TLS handshake failed" | "PostgreSQL connection I/O failed"
-                )),
-                "{error}"
-            ),
+        for (host, ca) in [("127.0.0.1", "root"), ("localhost", "other")] {
+            match connect(url(host, ca)).await {
+                Ok(_) => panic!("verify-full accepted the invalid host or CA"),
+                Err(error) => assert!(
+                    matches!(&error, FuryError::Database(message) if matches!(
+                        message.as_ref(), "PostgreSQL TLS handshake failed" | "PostgreSQL connection I/O failed"
+                    )),
+                    "{error}"
+                ),
+            }
         }
     }
 }

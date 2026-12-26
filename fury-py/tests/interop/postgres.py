@@ -13,6 +13,105 @@ class User(BaseModel):
     note: str | None
 
 
+class Backend(BaseModel):
+    pid: int
+
+
+async def require_failure(operation, expected):
+    try:
+        await operation
+    except RuntimeError as error:
+        assert expected in str(error), error
+    else:
+        raise AssertionError(f"expected {expected}")
+
+
+async def cancel(waiter):
+    assert waiter.cancel()
+    try:
+        await waiter
+    except asyncio.CancelledError:
+        return
+    raise AssertionError("waiter did not report cancellation")
+
+
+async def check_timed(url):
+    for bad, exception in [(0, ValueError), (2**31, ValueError), (-1, OverflowError),
+                           (2**32, OverflowError), ("1", TypeError)]:
+        try:
+            FuryDB.connect_timed("invalid", 1, bad, 250)
+        except exception:
+            pass
+        else:
+            raise AssertionError(f"accepted {bad!r}")
+
+    idle = FuryDB.connect_timed(url, 1, 1000, 250)
+    await idle.close()
+    await idle.close()
+    await require_failure(idle.execute("SELECT 1"), "closed")
+    db = FuryDB.connect_timed(url, 1, 1000, 250)
+    observer = FuryDB.connect(url, max_connections=1)
+    clock = asyncio.get_running_loop().time
+    pid = (await db.fetch_one(Backend, "SELECT pg_backend_pid()::bigint AS pid")).pid
+
+    async def active(tag):
+        return await observer.execute(
+            "SELECT 1 FROM pg_stat_activity WHERE pid = $1::integer "
+            "AND state = 'active' AND query LIKE $2", [pid, f"%{tag}%"]
+        )
+
+    try:
+        for index in range(20):
+            async with asyncio.timeout(5):
+                tag = f"/* fury_cancel_{index} */"
+                start = clock()
+                waiter = db.execute(f"SELECT pg_sleep(2) {tag}")
+                await asyncio.sleep(0.06)
+                assert await active(tag) == 1
+                await cancel(waiter)
+                cancelled = clock()
+                assert await active(tag) == 1
+                while await active(tag):
+                    await asyncio.sleep(0.005)
+                finished = clock()
+                assert finished - start < 1, "server did not enforce 250 ms timeout"
+                reused = await db.fetch_one(Backend, "SELECT pg_backend_pid()::bigint AS pid")
+                assert reused.pid > 0
+                print(f"3A {index:02} pid={pid} next_pid={reused.pid} cancel={1000*(cancelled-start):.1f}ms "
+                      f"server_done={1000*(finished-start):.1f}ms reuse={1000*(clock()-start):.1f}ms")
+                pid = reused.pid
+        print("3A 20/20 same pool, abandoned=0")
+        async with asyncio.timeout(5):
+            await db.execute("CREATE TEMP TABLE queued_writes (id int)")
+            holder = db.execute("SELECT pg_sleep(2) /* fury_wait */")
+            while not await active("/* fury_wait */"):
+                await asyncio.sleep(0.005)
+            waiting = db.execute("INSERT INTO queued_writes VALUES (1)")
+            await asyncio.sleep(0.02)
+            await cancel(waiting)
+            await require_failure(holder, "57014")
+            assert await db.execute("SELECT 1 FROM queued_writes") == 0
+            await require_failure(db.execute("SELECT pg_sleep(2)"), "57014")
+            assert (await db.fetch_one(Backend, "SELECT pg_backend_pid()::bigint AS pid")).pid == pid
+
+            holder = db.execute("SELECT pg_sleep(2) /* fury_close */")
+            while not await active("/* fury_close */"):
+                await asyncio.sleep(0.005)
+            closing = db.close()
+            await asyncio.sleep(0.02)
+            assert not closing.done()
+            await require_failure(db.execute("SELECT 1"), "closed")
+            await cancel(closing)
+            await db.close()
+            await require_failure(holder, "57014")
+            assert await active("/* fury_close */") == 0
+            await require_failure(db.execute("SELECT 1"), "closed")
+            print("3A waiting cancellation, timeout, reuse and repeated close passed")
+    finally:
+        await db.close()
+        await observer.close()
+
+
 QUERY = """SELECT display_name, note, payload, id FROM (VALUES
     (9007199254740993::bigint, 'Ada'::text, decode('', 'hex'), $2),
     (9007199254740994::bigint, 'Лин'::text, decode('00ff', 'hex'), ''::text),
@@ -33,7 +132,9 @@ async def require_rejection(operation):
 
 
 async def check_postgres(output):
-    db = FuryDB.connect(os.environ["FURY_TEST_DATABASE_URL"], max_connections=1)
+    url = os.environ["FURY_TEST_DATABASE_URL"]
+    await check_timed(url)
+    db = FuryDB.connect(url, max_connections=1)
     minimum_id = 9_007_199_254_740_993
     null_note = SqlNull(str)
     args = [minimum_id, null_note]
@@ -59,6 +160,7 @@ async def check_postgres(output):
         await require_rejection(read(User, QUERY, args, max_rows=100_001))
     assert await db.fetch_all(User, QUERY, [minimum_id + 3, null_note], max_rows=0) == []
     output.write_bytes(page)
+    await db.close()
     for row in users:
         print(row.id, row.display_name, repr(row.note))
 

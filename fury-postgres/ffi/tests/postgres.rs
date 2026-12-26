@@ -6,6 +6,46 @@ use std::ptr;
 use support::*;
 
 #[test]
+fn invalid_limits_clear_the_output_before_io() {
+    for bad in [0, 2_147_483_648, u32::MAX] {
+        for (size, acquire, statement) in [(bad, 1, 1), (1, bad, 1), (1, 1, bad)] {
+            let mut db = ptr::dangling_mut();
+            // SAFETY: the sentinel is never dereferenced and the URL is static.
+            let status = unsafe {
+                fury_pg_connect_timed(bytes(b"invalid"), size, acquire, statement, &mut db)
+            };
+            assert_eq!(status, FURY_INVALID_ARGUMENT);
+            assert!(db.is_null());
+        }
+    }
+}
+
+#[test]
+#[ignore = "requires a disposable PostgreSQL cluster"]
+fn timed_native_pool_recovers_and_is_freed_once() {
+    let url = std::env::var("FURY_TEST_DATABASE_URL").unwrap();
+    let mut db = ptr::null_mut();
+    // SAFETY: the URL and output slot remain valid during the call.
+    assert_eq!(
+        unsafe { fury_pg_connect_timed(bytes(url.as_bytes()), 1, 1000, 100, &mut db) },
+        FURY_OK
+    );
+    for (sql, expected) in [
+        ("SELECT pg_sleep(2)", FURY_DATABASE_ERROR),
+        ("SELECT 1", FURY_OK),
+    ] {
+        let mut affected = 99;
+        // SAFETY: the handle is live and no arguments are required.
+        let status =
+            unsafe { fury_pg_execute(db, bytes(sql.as_bytes()), ptr::null(), 0, &mut affected) };
+        assert_eq!(status, expected);
+        assert_eq!(affected, u64::from(expected == FURY_OK));
+    }
+    // SAFETY: both synchronous calls have returned and this is the sole owner.
+    unsafe { fury_pg_free(db) };
+}
+
+#[test]
 #[ignore = "requires a disposable PostgreSQL cluster"]
 fn native_postgres_uses_the_same_schema_and_binds_parameters() {
     let url = std::env::var("FURY_TEST_DATABASE_URL").expect("disposable database required");

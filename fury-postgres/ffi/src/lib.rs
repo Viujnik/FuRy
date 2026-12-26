@@ -40,6 +40,39 @@ pub unsafe extern "C" fn fury_pg_connect(
     max_connections: u32,
     output: *mut *mut FuryPostgres,
 ) -> FuryStatus {
+    // SAFETY: the public contract supplies readable input and a writable slot.
+    unsafe { connect(url, max_connections, None, output) }
+}
+
+/// Open a pool with separate acquisition and statement timeouts in milliseconds.
+///
+/// # Safety
+/// Same requirements as `fury_pg_connect`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn fury_pg_connect_timed(
+    url: FurySlice,
+    max_connections: u32,
+    acquire_ms: u32,
+    statement_ms: u32,
+    output: *mut *mut FuryPostgres,
+) -> FuryStatus {
+    // SAFETY: the public contract supplies readable input and a writable slot.
+    unsafe {
+        connect(
+            url,
+            max_connections,
+            Some((acquire_ms, statement_ms)),
+            output,
+        )
+    }
+}
+
+unsafe fn connect(
+    url: FurySlice,
+    max_connections: u32,
+    timeouts: Option<(u32, u32)>,
+    output: *mut *mut FuryPostgres,
+) -> FuryStatus {
     boundary(|| {
         // SAFETY: the caller owns both the output slot and the URL storage.
         unsafe { init_output(output)? };
@@ -61,8 +94,16 @@ pub unsafe extern "C" fn fury_pg_connect(
             .build()
             .map_err(|_| FURY_DATABASE_ERROR)?;
         let pool = runtime
-            .block_on(DatabasePool::connect_with_limit(url, connection_limit))
-            .map_err(|_| FURY_DATABASE_ERROR)?;
+            .block_on(async {
+                match timeouts {
+                    Some((acquire_ms, statement_ms)) => {
+                        DatabasePool::connect_timed(url, max_connections, acquire_ms, statement_ms)
+                            .await
+                    }
+                    None => DatabasePool::connect_with_limit(url, connection_limit).await,
+                }
+            })
+            .map_err(postgres_status)?;
         let handle = FuryPostgres {
             executor: Arc::new(QueryExecutor::new(pool, SchemaRegistry::default())),
             runtime,
@@ -210,7 +251,11 @@ pub unsafe extern "C" fn fury_pg_execute(
 pub unsafe extern "C" fn fury_pg_free(database: *mut FuryPostgres) {
     if !database.is_null() {
         // SAFETY: the caller owns this allocation and is releasing it once.
-        unsafe { drop(Box::from_raw(database)) };
+        let handle = unsafe { Box::from_raw(database) };
+        let _ = boundary(|| {
+            handle.runtime.block_on(handle.executor.pool().close());
+            Ok(())
+        });
     }
 }
 

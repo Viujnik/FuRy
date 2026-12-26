@@ -3,13 +3,69 @@
 package fury_test
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"sync"
 	"testing"
+	"time"
 
 	fury "github.com/Viujnik/FuRy/fury-go"
 )
+
+func TestTimedPostgresShutdown(t *testing.T) {
+	url := os.Getenv("FURY_TEST_DATABASE_URL")
+	if url == "" {
+		t.Skip("requires a disposable PostgreSQL server")
+	}
+	for _, bad := range []uint32{0, 2147483648} {
+		var status *fury.StatusError
+		if db, err := fury.ConnectPostgresTimed(url, 1, bad, 250); db != nil || !errors.As(err, &status) || status.Code != 1 {
+			t.Fatal("invalid configuration accepted")
+		}
+	}
+	db, err := fury.ConnectPostgresTimed(url, 1, 100, 500)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	observer, err := fury.ConnectPostgres(url, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer observer.Close()
+	done := make(chan error, 1)
+	go func() {
+		_, err := db.Execute("SELECT pg_sleep(2) /* fury_go_close */")
+		done <- err
+	}()
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		count, err := observer.Execute("SELECT 1 FROM pg_stat_activity WHERE state = 'active' AND query = $1", "SELECT pg_sleep(2) /* fury_go_close */")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if count == 1 {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("missing active query")
+		}
+		time.Sleep(time.Millisecond)
+	}
+	var status *fury.StatusError
+	if _, err := db.Execute("SELECT 1"); !errors.As(err, &status) || status.Code != 4 {
+		t.Fatalf("acquisition: %v", err)
+	}
+	db.Close()
+	if err := <-done; !errors.As(err, &status) || status.Code != 4 {
+		t.Fatalf("statement: %v", err)
+	}
+	db.Close()
+	if _, err := db.Execute("SELECT 1"); err == nil {
+		t.Fatal("closed pool accepted query")
+	}
+}
 
 func TestConcurrentPostgresPageOwnership(t *testing.T) {
 	url := os.Getenv("FURY_TEST_DATABASE_URL")

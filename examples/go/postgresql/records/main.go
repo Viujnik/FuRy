@@ -47,7 +47,7 @@ func run(url string) error {
 		return err
 	}
 	defer codec.Close()
-	db, err := fury.ConnectPostgres(url, 1)
+	db, err := fury.ConnectPostgresTimed(url, 1, 2000, 5000)
 	if err != nil {
 		return err
 	}

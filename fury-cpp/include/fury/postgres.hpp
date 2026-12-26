@@ -10,6 +10,8 @@ namespace fury {
 class Postgres {
     std::unique_ptr<FuryPostgres, decltype(&fury_pg_free)> pool_{nullptr, fury_pg_free};
 
+    explicit Postgres(FuryPostgres* pool) : pool_(pool, fury_pg_free) {}
+
     template<class... Args>
     static auto parameters(const Args&... values) {
         return std::array<FurySqlArg, sizeof...(Args)>{{{detail::kind<Args>(), detail::encode(values)}...}};
@@ -21,6 +23,15 @@ public:
         FuryPostgres* pool = nullptr;
         detail::check(fury_pg_connect(detail::view(url), max_connections, &pool), "connect");
         pool_.reset(pool);
+    }
+
+    static Postgres connect_timed(std::string_view url, std::uint32_t max_connections,
+                                  std::uint32_t acquire_ms, std::uint32_t statement_ms) {
+        if (fury_abi_version() != 1) throw Error(FURY_INVALID_ARGUMENT, "ABI version");
+        FuryPostgres* pool = nullptr;
+        detail::check(fury_pg_connect_timed(detail::view(url), max_connections, acquire_ms,
+                                           statement_ms, &pool), "connect");
+        return Postgres(pool);
     }
 
     template<class... Args>

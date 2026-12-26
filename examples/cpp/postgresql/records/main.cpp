@@ -39,7 +39,19 @@ int main() {
         std::cerr << "Set FURY_TEST_DATABASE_URL to your disposable PostgreSQL instance\n";
         return 2;
     }
-    fury::Postgres db(url, 1);
+    if (!rejects([&] { fury::Postgres::connect_timed(url, 1, 0, 100); })) return 1;
+    if (!rejects([&] { fury::Postgres::connect_timed(url, 1, 100, 2147483648u); })) return 1;
+    {
+        fury::Postgres legacy(url, 1);
+        if (legacy.execute("SELECT 1") != 1) return 1;
+    }
+    auto db = fury::Postgres::connect_timed(url, 1, 2000, 250);
+    try {
+        db.execute("SELECT pg_sleep(2)");
+        return 1;
+    } catch (const fury::Error& error) {
+        if (error.status != FURY_DATABASE_ERROR) return 1;
+    }
     fury::Codec<User> codec;
     constexpr std::int64_t minimum_id = 9'007'199'254'740'993;
     const std::optional<std::string> null_note;

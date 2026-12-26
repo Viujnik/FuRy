@@ -16,6 +16,10 @@ typedef struct {
 } FurySqlArg;
 
 FuryStatus fury_pg_connect(FurySlice url, uint32_t max_connections, FuryPostgres **out);
+/* All limits must be 1..2147483647. Timeouts are in milliseconds.
+   Failure leaves *out null. Free a successful handle once after all calls return. */
+FuryStatus fury_pg_connect_timed(FurySlice url, uint32_t max_connections, uint32_t acquire_ms,
+                                 uint32_t statement_ms, FuryPostgres **out);
 /* Query and projection failures leave the output empty. Driver failures use
    FURY_DATABASE_ERROR, projection errors use FURY_INVALID_SCHEMA, and
    result-limit violations use FURY_INVALID_ARGUMENT. */

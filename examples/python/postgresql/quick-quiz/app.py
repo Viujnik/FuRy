@@ -131,8 +131,11 @@ async def lifespan(app: FastAPI):
                     )
         app.state.pool = pool
         app.state.orm_session = async_sessionmaker(orm)
-        app.state.fury = await asyncio.to_thread(FuryDB.connect, dsn, max_connections=4)
-        yield
+        app.state.fury = await asyncio.to_thread(FuryDB.connect_timed, dsn, 4, 2000, 5000)
+        try:
+            yield
+        finally:
+            await app.state.fury.close()
     finally:
         await orm.dispose()
         await pool.close()

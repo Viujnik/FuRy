@@ -24,13 +24,29 @@ type Postgres struct {
 
 // ConnectPostgres opens a pool. Zero maxConnections selects the driver default.
 func ConnectPostgres(url string, maxConnections uint32) (*Postgres, error) {
+	return connectPostgres(url, maxConnections, nil)
+}
+
+// ConnectPostgresTimed bounds pool acquisition and statement execution separately in ms.
+func ConnectPostgresTimed(url string, maxConnections, acquireMS, statementMS uint32) (*Postgres, error) {
+	return connectPostgres(url, maxConnections, &[2]uint32{acquireMS, statementMS})
+}
+
+func connectPostgres(url string, maxConnections uint32, timeouts *[2]uint32) (*Postgres, error) {
 	if err := requireABI(); err != nil {
 		return nil, err
 	}
 	var pins runtime.Pinner
 	defer pins.Unpin()
 	db := &Postgres{}
-	status := C.fury_pg_connect(textSlice(&pins, url), C.uint32_t(maxConnections), &db.pool)
+	input := textSlice(&pins, url)
+	var status C.FuryStatus
+	if timeouts == nil {
+		status = C.fury_pg_connect(input, C.uint32_t(maxConnections), &db.pool)
+	} else {
+		status = C.fury_pg_connect_timed(input, C.uint32_t(maxConnections),
+			C.uint32_t(timeouts[0]), C.uint32_t(timeouts[1]), &db.pool)
+	}
 	if err := check("connect", status); err != nil {
 		return nil, err
 	}
@@ -40,8 +56,10 @@ func ConnectPostgres(url string, maxConnections uint32) (*Postgres, error) {
 func (db *Postgres) Close() {
 	db.mu.Lock()
 	defer db.mu.Unlock()
-	C.fury_pg_free(db.pool)
-	db.pool = nil
+	if db.pool != nil {
+		C.fury_pg_free(db.pool)
+		db.pool = nil
+	}
 }
 
 func (db *Postgres) Execute(query string, values ...any) (uint64, error) {

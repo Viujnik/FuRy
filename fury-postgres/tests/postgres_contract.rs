@@ -6,6 +6,138 @@ use fury_core::{
 use fury_postgres::{DatabasePool, QueryExecutor, SqlValue};
 use sqlx_postgres::PgPoolOptions;
 use std::sync::Arc;
+use std::time::{Duration, Instant};
+
+#[tokio::test]
+async fn timed_configuration_is_rejected_before_io() {
+    assert!(matches!(
+        DatabasePool::connect_timed("invalid", 1, 1, 1).await,
+        Err(FuryError::Encoding(_))
+    ));
+    assert!(matches!(
+        DatabasePool::connect_with_limit("invalid", Some(1)).await,
+        Err(FuryError::Database(_))
+    ));
+    for bad in [0, 2_147_483_648, u32::MAX] {
+        for (size, acquire, statement) in [(bad, 1, 1), (1, bad, 1), (1, 1, bad)] {
+            assert!(matches!(
+                DatabasePool::connect_timed("invalid", size, acquire, statement).await,
+                Err(FuryError::Encoding(_))
+            ));
+        }
+    }
+    for option in [
+        "options%5Bstatement_timeout%5D=1",
+        "options=-c%20Statement_Timeout%3D0",
+        "options=--statement-timeout%3D0",
+        "options=-cstatement%5C_timeout%3D0",
+        "statement_timeout=0",
+    ] {
+        let url = format!("postgres://localhost:1/db?{option}");
+        assert!(matches!(
+            DatabasePool::connect_timed(&url, 1, 1, 1).await,
+            Err(FuryError::Encoding(_))
+        ));
+    }
+}
+
+#[tokio::test]
+#[ignore = "requires a disposable PostgreSQL server"]
+async fn timed_pool_bounds_wait_and_shared_shutdown() {
+    let url = std::env::var("FURY_TEST_DATABASE_URL").unwrap();
+    let pool = DatabasePool::connect_timed(&url, 1, 150, 250)
+        .await
+        .unwrap();
+    let lease = pool.inner().acquire().await.unwrap();
+    let db = QueryExecutor::new(pool.clone(), SchemaRegistry::default());
+    let start = Instant::now();
+    let error = db.execute_affected("SELECT 1", vec![]).await.unwrap_err();
+    assert!(matches!(error, FuryError::Database(msg) if msg.contains("waiting")));
+    assert!(start.elapsed() >= Duration::from_millis(140));
+    println!("held lease acquire timeout: {:?}", start.elapsed());
+    drop(lease);
+    let pid: i32 = sqlx_core::query_scalar::query_scalar("SELECT pg_backend_pid()")
+        .fetch_one(pool.inner())
+        .await
+        .unwrap();
+    let error = db
+        .execute_affected("SELECT pg_sleep(2)", vec![])
+        .await
+        .unwrap_err();
+    assert!(matches!(error, FuryError::Database(msg) if msg.contains("57014")));
+    assert!(pool.is_healthy().await);
+    let reused: i32 = sqlx_core::query_scalar::query_scalar("SELECT pg_backend_pid()")
+        .fetch_one(pool.inner())
+        .await
+        .unwrap();
+    assert_eq!(pid, reused);
+
+    let lease = pool.inner().acquire().await.unwrap();
+    let clone = pool.clone();
+    let closing = tokio::spawn(async move { clone.close().await });
+    pool.inner().close_event().await;
+    assert!(!closing.is_finished());
+    assert!(!pool.is_healthy_lightweight());
+    assert!(matches!(
+        db.execute_affected("SELECT 1", vec![]).await,
+        Err(FuryError::Database(_))
+    ));
+    drop(lease);
+    closing.await.unwrap();
+    pool.close().await;
+    assert_eq!(pool.inner().size(), 0);
+    assert!(!pool.is_healthy().await);
+}
+
+#[tokio::test]
+#[ignore = "requires a disposable PostgreSQL server"]
+async fn mismatched_new_session_is_never_leased() {
+    let url = std::env::var("FURY_TEST_DATABASE_URL").unwrap();
+    let pool = DatabasePool::connect_timed(&url, 2, 500, 250)
+        .await
+        .unwrap();
+    let lease = pool.inner().acquire().await.unwrap();
+    // Simulate a proxy stripping the startup setting on subsequent sessions.
+    let options = url
+        .parse::<sqlx_postgres::PgConnectOptions>()
+        .unwrap()
+        .options([("statement_timeout", 0)]);
+    pool.inner().set_connect_options(options);
+    assert!(matches!(
+        pool.inner().acquire().await,
+        Err(sqlx_core::Error::PoolTimedOut)
+    ));
+    drop(lease);
+    pool.close().await;
+}
+
+#[tokio::test]
+#[ignore = "requires a disposable PostgreSQL server"]
+async fn timed_startup_applies_to_every_session_and_preserves_other_options() {
+    let url = std::env::var("FURY_TEST_DATABASE_URL").unwrap();
+    let separator = if url.contains('?') { '&' } else { '?' };
+    let url = format!("{url}{separator}options%5Bwork_mem%5D=8MB");
+    let pool = DatabasePool::connect_timed(&url, 2, 2000, 250)
+        .await
+        .unwrap();
+    let mut first = pool.inner().acquire().await.unwrap();
+    let mut second = pool.inner().acquire().await.unwrap();
+    for conn in [&mut first, &mut second] {
+        let settings: (String, String) = sqlx_core::query_as::query_as(
+            "SELECT current_setting('statement_timeout'), current_setting('work_mem')",
+        )
+        .fetch_one(&mut **conn)
+        .await
+        .unwrap();
+        assert_eq!(settings, ("250ms".into(), "8MB".into()));
+    }
+    drop((first, second));
+    pool.close().await;
+    let legacy = DatabasePool::connect_with_limit(&url, Some(1))
+        .await
+        .unwrap();
+    legacy.close().await;
+}
 
 fn field(ty: FieldType, nullable: bool) -> Arc<ModelSchema> {
     Arc::new(ModelSchema::new(

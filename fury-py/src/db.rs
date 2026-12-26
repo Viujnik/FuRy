@@ -75,10 +75,38 @@ impl FuryDB {
             })
             .map_err(fury_error_to_pyerr)?;
 
-        let registry = runtime_registry().clone();
-        let executor = Arc::new(QueryExecutor::new(pool, registry));
+        Ok(Self::from_pool(pool))
+    }
 
-        Ok(Self { executor })
+    /// Open a pool synchronously with independent acquisition and statement limits in ms.
+    #[staticmethod]
+    fn connect_timed(
+        py: Python<'_>,
+        url: &str,
+        max_connections: u32,
+        acquire_ms: u32,
+        statement_ms: u32,
+    ) -> PyResult<Self> {
+        let pool = py
+            .detach(|| {
+                pyo3_async_runtimes::tokio::get_runtime().block_on(DatabasePool::connect_timed(
+                    url,
+                    max_connections,
+                    acquire_ms,
+                    statement_ms,
+                ))
+            })
+            .map_err(fury_error_to_pyerr)?;
+        Ok(Self::from_pool(pool))
+    }
+
+    /// Stop new acquisitions and drain leases. Safe to await again after cancellation.
+    fn close<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
+        let pool = self.executor.pool().clone();
+        future_into_py(py, async move {
+            pool.close().await;
+            Ok(())
+        })
     }
 
     /// Fetches a single row from the database and converts it to a Python model instance.
@@ -211,6 +239,14 @@ impl FuryDB {
                 Ok(py_int.into_any().unbind())
             })
         })
+    }
+}
+
+impl FuryDB {
+    fn from_pool(pool: DatabasePool) -> Self {
+        let registry = runtime_registry().clone();
+        let executor = Arc::new(QueryExecutor::new(pool, registry));
+        Self { executor }
     }
 }
 
