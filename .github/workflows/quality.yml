@@ -40,6 +40,7 @@ jobs:
       - id: paths
         env:
           CHANGE_BASE: ${{ env.BASE_SHA || github.event.before || '' }}
+          FURY_READINESS_PR: ${{ github.event_name == 'pull_request' && github.base_ref == 'refactor/production-readiness' }}
         run: |
           set -o pipefail
           if [[ -n "$CHANGE_BASE" ]] && git cat-file -e "$CHANGE_BASE^{commit}" 2>/dev/null; then
