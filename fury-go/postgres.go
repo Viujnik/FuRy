@@ -118,7 +118,7 @@ func (m *Model[T]) queryPage(db *Postgres, query string, maxRows int, values []a
 		return fmt.Errorf("FuRy model or PostgreSQL pool is closed")
 	}
 	if maxRows < 0 || maxRows > maxCells {
-		return fmt.Errorf("invalid FuRy row limit")
+		return &StatusError{Operation: "fetch page (row limit)", Code: C.FURY_INVALID_ARGUMENT}
 	}
 	var pins runtime.Pinner
 	defer pins.Unpin()

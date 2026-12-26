@@ -163,9 +163,6 @@ pub unsafe extern "C" fn fury_pg_fetch_rows(
     boundary(|| {
         // SAFETY: the caller keeps the handles and storage valid for the call.
         unsafe { init_output(output)? };
-        if max_rows > DecodeLimits::default().max_collection_items {
-            return Err(FURY_INVALID_ARGUMENT);
-        }
         let schema = unsafe { model_schema(schema)? };
         let page = unsafe { query_page(database, schema, query, args, arg_count, max_rows)? };
         let page = decode_page(schema, Cow::Owned(page), max_rows)?;
@@ -183,6 +180,9 @@ unsafe fn query_page(
     arg_count: usize,
     max_rows: usize,
 ) -> AbiResult<Vec<u8>> {
+    if max_rows > DecodeLimits::default().max_collection_items {
+        return Err(FURY_INVALID_ARGUMENT);
+    }
     // SAFETY: the caller keeps the handle, query, and arguments live until this returns.
     let db = unsafe { database_ref(database)? };
     let query = unsafe { text(query, 1024 * 1024)? };

@@ -36,6 +36,9 @@ impl QueryExecutor {
         args: Vec<SqlValue>,
     ) -> Result<Query<'query, Postgres, PgArguments>> {
         let mut query_args = PgArguments::default();
+        if args.len() > usize::from(u16::MAX) {
+            return Err(FuryError::Encoding("too many PostgreSQL arguments".into()));
+        }
         if args.is_empty() {
             return Ok(query_with(AssertSqlSafe(query), query_args));
         }
@@ -67,7 +70,8 @@ impl QueryExecutor {
         ))
     }
 
-    /// Collects the native driver rows for a SQL query and its bound arguments.
+    /// Collects native driver rows without a result bound or projection checks.
+    /// This low-level escape hatch is outside the bounded SDK profile.
     ///
     /// # Errors
     ///
@@ -96,6 +100,7 @@ impl QueryExecutor {
         args: Vec<SqlValue>,
         schema: &Arc<ModelSchema>,
     ) -> Result<BinaryRecord> {
+        validate_model(schema)?;
         let mut rows = self.prepare_query(query, args)?.fetch(self.pool.inner());
         let Some(first) = rows.try_next().await.map_err(driver_error)? else {
             return Err(FuryError::QueryResultRowMismatch {
@@ -115,7 +120,8 @@ impl QueryExecutor {
                 actual,
             });
         }
-        let mut record = self.row_to_buffer(&first, schema)?;
+        let ordinals = projection_ordinals(&first, schema)?;
+        let mut record = Self::encode_row(&first, schema, &ordinals)?;
         record.finish()?;
         Ok(record)
     }
@@ -177,6 +183,9 @@ impl QueryExecutor {
         let mut ordinals = None;
         while let Some(row) = rows.try_next().await.map_err(driver_error)? {
             if ordinals.is_none() {
+                if page.remaining_rows() == 0 {
+                    return Err(FuryError::Encoding("page row limit exceeded".into()));
+                }
                 ordinals = Some(projection_ordinals(&row, schema)?);
             }
             let mut columns = ordinals.as_ref().unwrap().iter().copied();
@@ -213,6 +222,7 @@ impl QueryExecutor {
     ///
     /// Returns an error if field extraction or type conversion fails.
     pub fn row_to_buffer(&self, row: &PgRow, schema: &Arc<ModelSchema>) -> Result<BinaryRecord> {
+        validate_model(schema)?;
         let ordinals = projection_ordinals(row, schema)?;
         Self::encode_row(row, schema, &ordinals)
     }
@@ -245,6 +255,25 @@ impl QueryExecutor {
     }
 }
 
+fn check_scalar_fields(schema: &ModelSchema) -> Result<()> {
+    if schema.fields().is_empty()
+        || schema
+            .fields()
+            .iter()
+            .any(|field| field.field_type().is_collection())
+    {
+        return Err(FuryError::InvalidSchema(
+            "PostgreSQL requires a nonempty scalar model".into(),
+        ));
+    }
+    Ok(())
+}
+
+fn validate_model(schema: &ModelSchema) -> Result<()> {
+    schema.validate()?;
+    check_scalar_fields(schema)
+}
+
 fn result_page<'a>(
     schema: &'a ModelSchema,
     max_rows: usize,
@@ -253,5 +282,6 @@ fn result_page<'a>(
     if max_rows > limits.max_collection_items {
         return Err(FuryError::Encoding("invalid PostgreSQL row limit".into()));
     }
+    check_scalar_fields(schema)?;
     PageWriter::new(schema, max_rows, limits)
 }

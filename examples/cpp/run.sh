@@ -25,7 +25,13 @@ CARGO_TARGET_DIR="$target" cargo build --manifest-path "$repo/Cargo.toml" "${car
 output="$target/fury-cpp-${project##*/}"
 source="$examples/$project/main.cpp"
 if [[ "$project" == test ]]; then source="$repo/fury-cpp/tests/contract.cpp"; fi
-"${CXX:-c++}" -std=c++20 -O2 -Wall -Wextra -Werror \
-    "${includes[@]}" "$source" \
-    -L"$target/release" "-Wl,-rpath,$target/release" "-l$library" -o "$output"
+build_client() {
+    "${CXX:-c++}" -std=c++20 -O2 -Wall -Wextra -Werror \
+        "${includes[@]}" "$@" -L"$target/release" "-Wl,-rpath,$target/release" "-l$library"
+}
+if [[ "$project" == postgresql/records ]]; then
+    build_client -DFURY_TEST_POSTGRES "$repo/fury-cpp/tests/contract.cpp" -o "$target/fury-cpp-postgres-contract"
+    "$target/fury-cpp-postgres-contract"
+fi
+build_client "$source" -o "$output"
 exec "$output"

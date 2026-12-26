@@ -147,8 +147,36 @@ fn native_postgres_uses_the_same_schema_and_binds_parameters() {
 
     for (sql, expected) in [
         ("SELECT 1::bigint AS id", FURY_INVALID_SCHEMA),
+        (
+            "SELECT 1::bigint AS id, 2 AS id, 'name' AS name",
+            FURY_INVALID_ARGUMENT,
+        ),
+        (
+            "SELECT 1::bigint AS id, NULL::int4 AS name",
+            FURY_INVALID_SCHEMA,
+        ),
+        (
+            "SELECT 1::bigint AS id, 'name' AS name UNION ALL SELECT 2, NULL",
+            FURY_INVALID_SCHEMA,
+        ),
         ("SELECT 1 / 0 AS id, '' AS name", FURY_DATABASE_ERROR),
     ] {
+        let mut failed = FuryBuffer::default();
+        // SAFETY: the SQL and output slot remain live. There are no arguments.
+        let status = unsafe {
+            fury_pg_fetch_page(
+                db,
+                schema.0,
+                bytes(sql.as_bytes()),
+                ptr::null(),
+                0,
+                2,
+                &mut failed,
+            )
+        };
+        assert_eq!(status, expected);
+        assert!(failed.data.is_null());
+        assert_eq!(failed.len, 0);
         // SAFETY: the SQL and output slot remain live. There are no arguments.
         let status = unsafe {
             fury_pg_fetch_rows(
@@ -157,7 +185,7 @@ fn native_postgres_uses_the_same_schema_and_binds_parameters() {
                 bytes(sql.as_bytes()),
                 ptr::null(),
                 0,
-                1,
+                2,
                 &mut empty,
             )
         };

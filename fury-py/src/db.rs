@@ -157,7 +157,7 @@ impl FuryDB {
         model_class: Bound<'py, PyAny>,
         query: String,
         args: Option<Bound<'py, PyList>>,
-        max_rows: Option<usize>,
+        #[pyo3(from_py_with = optional_row_limit)] max_rows: Option<usize>,
     ) -> PyResult<Bound<'py, PyAny>> {
         let schema = model_schema(&model_class)?;
         let sql_args = parse_sql_args(args)?;
@@ -194,7 +194,7 @@ impl FuryDB {
         model_class: Bound<'py, PyAny>,
         query: String,
         args: Option<Bound<'py, PyList>>,
-        max_rows: usize,
+        #[pyo3(from_py_with = row_limit)] max_rows: usize,
     ) -> PyResult<Bound<'py, PyAny>> {
         let schema = model_schema(&model_class)?;
         let executor = Arc::clone(&self.executor);
@@ -250,9 +250,30 @@ impl FuryDB {
     }
 }
 
+fn optional_row_limit(value: &Bound<'_, PyAny>) -> PyResult<Option<usize>> {
+    if value.is_none() {
+        return Ok(None);
+    }
+    row_limit(value).map(Some)
+}
+
+fn row_limit(value: &Bound<'_, PyAny>) -> PyResult<usize> {
+    value.extract::<usize>().map_err(|error| {
+        if error.is_instance_of::<pyo3::exceptions::PyOverflowError>(value.py()) {
+            return pyo3::exceptions::PyValueError::new_err("invalid PostgreSQL row limit");
+        }
+        error
+    })
+}
+
 /// Converts a Python list of arguments to a vector of `SqlValue`.
 fn parse_sql_args(args: Option<Bound<'_, PyList>>) -> PyResult<Vec<SqlValue>> {
     args.map(|list| {
+        if list.len() > usize::from(u16::MAX) {
+            return Err(pyo3::exceptions::PyValueError::new_err(
+                "too many PostgreSQL arguments",
+            ));
+        }
         list.iter()
             .map(|arg| python_to_sql_value(&arg))
             .collect::<PyResult<Vec<_>>>()

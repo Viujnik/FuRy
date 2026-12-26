@@ -1,4 +1,3 @@
-use crate::driver_error;
 use fury_core::encoder::row::ProjectedValue;
 use fury_core::encoder::value::ValueType;
 use fury_core::error::{FuryError, Result};
@@ -31,36 +30,30 @@ pub(crate) fn borrow_value<'row>(
 
 /// Projected columns keep their ordinal throughout one prepared SELECT.
 pub(crate) fn projection_ordinals(row: &PgRow, schema: &ModelSchema) -> Result<Vec<usize>> {
-    validate_projection(row, schema)?;
-    schema
-        .fields()
-        .iter()
-        .map(|field| {
-            row.try_column(field.name())
-                .map(Column::ordinal)
-                .map_err(|_| {
-                    type_mismatch(
-                        field.name(),
-                        &format!("{:?}", field.field_type()),
-                        "missing SQL column",
-                    )
-                })
-        })
-        .collect()
-}
-
-fn validate_projection(row: &PgRow, schema: &ModelSchema) -> Result<()> {
+    // A SQL column can fill only one slot. Ignore unselected columns, including
+    // duplicate names, and keep the result in model order for every later row.
+    let mut ordinals = vec![usize::MAX; schema.fields_count()];
     for column in row.columns() {
         let name = column.name();
-        if schema.find_field(name).is_some()
-            && row.try_column(name).map_err(driver_error)?.ordinal() != column.ordinal()
-        {
+        let Some(index) = schema.field_index(name) else {
+            continue;
+        };
+        if ordinals[index] != usize::MAX {
             return Err(FuryError::Encoding(
                 format!("Ambiguous result column '{name}'; use a unique SQL alias").into(),
             ));
         }
+        ordinals[index] = column.ordinal();
     }
-    Ok(())
+    if let Some(index) = ordinals.iter().position(|&ordinal| ordinal == usize::MAX) {
+        let field = &schema.fields()[index];
+        return Err(type_mismatch(
+            field.name(),
+            field.field_type().as_str(),
+            "missing SQL column",
+        ));
+    }
+    Ok(ordinals)
 }
 
 pub(crate) fn extract_at(

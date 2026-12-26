@@ -14,9 +14,12 @@ if [[ ! -x "$python" ]] || ! "$python" -I -c 'from fury import FuryDB, SqlNull';
 fi
 
 build=$(mktemp -d "$target/bindings/postgres-exchange.XXXXXXXX")
+FURY_TEST_PAGE_OUTPUT="$build/rust.fury" cargo test --locked --manifest-path "$repo/Cargo.toml" \
+    -p fury-postgres --test postgres_contract -- --ignored --exact shared_user_fixture
 "$python" -I "$repo/fury-py/tests/interop/postgres.py" "$build/python.fury"
 FURY_TEST_PAGE_OUTPUT="$build/go.fury" bash "$repo/examples/go/run.sh" postgresql
 FURY_TEST_PAGE_OUTPUT="$build/cpp.fury" bash "$repo/examples/cpp/run.sh" postgresql
 cmp "$build/python.fury" "$build/go.fury"
 cmp "$build/python.fury" "$build/cpp.fury"
+cmp "$build/python.fury" "$build/rust.fury"
 printf 'Matching PostgreSQL pages at %s\n' "$build"

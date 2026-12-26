@@ -17,6 +17,14 @@ class Backend(BaseModel):
     pid: int
 
 
+class Scalar(BaseModel):
+    n: int | None
+
+
+class Text(BaseModel):
+    n: str
+
+
 async def require_failure(operation, expected):
     try:
         await operation
@@ -123,12 +131,60 @@ def values(row):
     return row.id, row.display_name, row.payload, row.note
 
 
-async def require_rejection(operation):
+async def require_rejection(operation, expected=ValueError):
     try:
         await operation
-    except ValueError:
+    except expected:
         return
-    raise AssertionError("query succeeded despite its row constraint")
+    raise AssertionError(f"expected {expected.__name__}")
+
+
+async def check_projections(db):
+    for projection, error in [
+        ("1::bigint AS other", TypeError),
+        ("1::bigint AS n, 2::bigint AS n", ValueError),
+        ("'wrong'::text AS n", TypeError),
+        ("NULL::text AS n", TypeError),
+    ]:
+        query = f"SELECT {projection} WHERE $1"
+        assert await db.fetch_all(Scalar, query, [False], max_rows=0) == []
+        assert await db.fetch_page(Scalar, query, [False], max_rows=0) == b""
+        await require_rejection(db.fetch_one(Scalar, query, [False]))
+        for read in (db.fetch_one, db.fetch_all, db.fetch_page):
+            await require_rejection(read(Scalar, query, [True]), error)
+    assert (await db.fetch_one(Scalar, "SELECT 1 AS x, NULL::bigint AS n, 2 AS x")).n is None
+    for read in (db.fetch_all, db.fetch_page):
+        await require_rejection(read(Scalar, "SELECT 1 AS n", max_rows=0))
+        await require_rejection(read(Text, "SELECT n FROM (VALUES ('ok'::text), (NULL)) AS t(n)"), TypeError)
+        for limit in (-1, 2**100):
+            try:
+                await read(Scalar, "SELECT 1 AS n", max_rows=limit)
+            except ValueError:
+                pass
+            else:
+                raise AssertionError("accepted invalid row limit")
+    for value, name in [(42, "bigint"), ("a", "text"), (None, "integer"),
+                        (SqlNull(str), "text"), (True, "boolean"), (42, "bigint")]:
+        row = await db.fetch_one(Text, "SELECT pg_typeof($1)::text AS n", [value])
+        assert row.n == name
+    for value, error in [([], TypeError), (2**63, OverflowError)]:
+        try:
+            await db.execute("SELECT $1", [value])
+        except error:
+            pass
+        else:
+            raise AssertionError("accepted invalid SQL argument")
+    assert (await db.fetch_one(Scalar, "SELECT $1 AS n", [2**63 - 1])).n == 2**63 - 1
+    assert await db.execute("CREATE TEMP SEQUENCE dispatch") == 0
+    sql = "SELECT nextval('dispatch') AS n"
+    assert (await db.fetch_one(Scalar, sql)).n == 1
+    assert (await db.fetch_all(Scalar, sql))[0].n == 2
+    assert await db.fetch_page(Scalar, sql) == Scalar(n=3).to_bytes()
+    assert await db.execute(sql) == 1
+    assert (await db.fetch_one(Scalar, "SELECT last_value AS n FROM dispatch")).n == 4
+    assert await db.execute("UPDATE submitted_laps SET id = 0 WHERE false") == 0
+    assert await db.execute("INSERT INTO submitted_laps VALUES (1), (2)") == 2
+    print("3B Python projections, OIDs, argument limits, dispatch and affected counts passed")
 
 
 async def check_postgres(output):
@@ -140,6 +196,7 @@ async def check_postgres(output):
     args = [minimum_id, null_note]
     await db.execute("CREATE TEMP TABLE submitted_laps (id bigint PRIMARY KEY)")
     assert await db.execute("INSERT INTO submitted_laps VALUES ($1)", [minimum_id]) == 1
+    await check_projections(db)
 
     expected = [
         (minimum_id, "Ada", b"", None),
@@ -151,6 +208,8 @@ async def check_postgres(output):
     assert [values(row) for row in users] == expected
     assert b"".join(row.to_bytes() for row in users) == page
     assert values(await db.fetch_one(User, QUERY, [minimum_id + 2, null_note])) == expected[-1]
+    assert [values(row) for row in await db.fetch_all(User, QUERY, [minimum_id + 1, null_note])] == expected[1:]
+    await require_rejection(db.fetch_one(User, QUERY, [minimum_id + 1, null_note]))
     for lower_bound in (minimum_id, minimum_id + 3):
         await require_rejection(db.fetch_one(User, QUERY, [lower_bound, null_note]))
     await require_rejection(db.fetch_all(User, QUERY, args, max_rows=2))
@@ -161,6 +220,7 @@ async def check_postgres(output):
     assert await db.fetch_all(User, QUERY, [minimum_id + 3, null_note], max_rows=0) == []
     output.write_bytes(page)
     await db.close()
+    assert [values(row) for row in users] == expected
     for row in users:
         print(row.id, row.display_name, repr(row.note))
 

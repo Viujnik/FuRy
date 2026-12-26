@@ -9,6 +9,413 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 #[tokio::test]
+#[ignore = "requires a disposable PostgreSQL server"]
+async fn invalid_static_inputs_never_dispatch_sql() {
+    let db = single_slot().await;
+    db.execute_affected("CREATE TEMP SEQUENCE dispatch", vec![])
+        .await
+        .unwrap();
+    let sql = "SELECT nextval('dispatch') AS n WHERE false";
+    for schema in [
+        Arc::new(ModelSchema::new("Empty", vec![])),
+        field(FieldType::List(Box::new(FieldType::Int64)), false),
+        Arc::new(ModelSchema::new(
+            "Duplicate",
+            vec![
+                FieldSchema::new("n", FieldType::Int64, false),
+                FieldSchema::new("n", FieldType::Int64, false),
+            ],
+        )),
+    ] {
+        assert!(matches!(
+            db.fetch_record(sql, vec![], &schema).await,
+            Err(FuryError::InvalidSchema(_))
+        ));
+        assert!(matches!(
+            db.fetch_records(sql, vec![], &schema, None).await,
+            Err(FuryError::InvalidSchema(_))
+        ));
+        assert!(matches!(
+            db.fetch_page(sql, vec![], &schema, 1).await,
+            Err(FuryError::InvalidSchema(_))
+        ));
+    }
+    let schema = field(FieldType::Int64, false);
+    let sql = "SELECT nextval('dispatch') AS n";
+    assert!(matches!(
+        db.fetch_records(sql, vec![], &schema, Some(100_001)).await,
+        Err(FuryError::Encoding(_))
+    ));
+    assert!(matches!(
+        db.fetch_page(sql, vec![], &schema, 100_001).await,
+        Err(FuryError::Encoding(_))
+    ));
+    let count: i64 = sqlx_core::query_scalar::query_scalar(
+        "SELECT count(*) FROM pg_prepared_statements WHERE statement LIKE 'SELECT nextval(%'",
+    )
+    .fetch_one(db.pool().inner())
+    .await
+    .unwrap();
+    assert_eq!(count, 0);
+    let sql = "SELECT nextval('dispatch') AS n WHERE $1::bigint IS NOT NULL";
+    for arg in [
+        SqlValue::UInt64(i64::MAX as u64 + 1),
+        SqlValue::TypedNull(FieldType::Object("Other".into())),
+    ] {
+        assert!(matches!(
+            db.execute_affected(sql, vec![arg]).await,
+            Err(FuryError::Encoding(_))
+        ));
+    }
+    let sql = "SELECT nextval('dispatch') AS n";
+    let one = db.fetch_record(sql, vec![], &schema).await.unwrap();
+    assert_eq!(one.get_field_value("n"), Some(ValueType::Int64(1)));
+    let many = db.fetch_records(sql, vec![], &schema, None).await.unwrap();
+    assert_eq!(many[0].get_field_value("n"), Some(ValueType::Int64(2)));
+    let page = db.fetch_page(sql, vec![], &schema, 1).await.unwrap();
+    let row = fury_core::encoder::buffer::BinaryRecord::from_raw_bytes(page, &schema).unwrap();
+    assert_eq!(row.get_field_value("n"), Some(ValueType::Int64(3)));
+    assert_eq!(db.execute_affected(sql, vec![]).await.unwrap(), 1);
+    let count: i64 = sqlx_core::query_scalar::query_scalar("SELECT last_value FROM dispatch")
+        .fetch_one(db.pool().inner())
+        .await
+        .unwrap();
+    assert_eq!(count, 4);
+    println!("3B dispatch: 0 invalid, 4 executions for 4 calls");
+}
+
+async fn single_slot() -> QueryExecutor {
+    let url = std::env::var("FURY_TEST_DATABASE_URL").unwrap();
+    let pool = DatabasePool::connect_with_limit(&url, Some(1))
+        .await
+        .unwrap();
+    QueryExecutor::new(pool, SchemaRegistry::default())
+}
+
+#[tokio::test]
+#[ignore = "requires a disposable PostgreSQL server"]
+async fn matched_empty_and_nonempty_projections() {
+    let db = single_slot().await;
+    let schema = field(FieldType::Int64, true);
+    for (projection, duplicate) in [
+        ("1::bigint AS other", false),
+        ("1::bigint AS n, 2::bigint AS n", true),
+        ("'wrong'::text AS n", false),
+        ("NULL::text AS n", false),
+    ] {
+        let query = format!("SELECT {projection} WHERE $1");
+        let empty = || vec![SqlValue::Bool(false)];
+        assert!(
+            db.fetch_page(&query, empty(), &schema, 0)
+                .await
+                .unwrap()
+                .is_empty()
+        );
+        assert!(
+            db.fetch_records(&query, empty(), &schema, Some(0))
+                .await
+                .unwrap()
+                .is_empty()
+        );
+        assert!(matches!(
+            db.fetch_record(&query, empty(), &schema).await,
+            Err(FuryError::QueryResultRowMismatch {
+                expected: 1,
+                actual: 0
+            })
+        ));
+        let one = || vec![SqlValue::Bool(true)];
+        for error in [
+            db.fetch_record(&query, one(), &schema).await.err().unwrap(),
+            db.fetch_records(&query, one(), &schema, None)
+                .await
+                .err()
+                .unwrap(),
+            db.fetch_page(&query, one(), &schema, 1).await.unwrap_err(),
+        ] {
+            if duplicate {
+                assert!(matches!(error, FuryError::Encoding(_)));
+            } else {
+                assert!(matches!(error, FuryError::TypeMismatch { .. }));
+            }
+        }
+    }
+    let query = "SELECT 1 AS extra, NULL::bigint AS n, 2 AS extra";
+    let one = db.fetch_record(query, vec![], &schema).await.unwrap();
+    assert_eq!(one.get_field_value("n"), Some(ValueType::None));
+    assert_eq!(
+        one.as_bytes().unwrap(),
+        db.fetch_page(query, vec![], &schema, 1).await.unwrap()
+    );
+    let required = field(FieldType::Int64, false);
+    let late = "SELECT n FROM (VALUES (1::bigint), (NULL)) AS t(n) ORDER BY n NULLS LAST";
+    assert!(matches!(
+        db.fetch_records(late, vec![], &required, None).await,
+        Err(FuryError::TypeMismatch { .. })
+    ));
+    assert!(matches!(
+        db.fetch_page(late, vec![], &required, 2).await,
+        Err(FuryError::TypeMismatch { .. })
+    ));
+    assert!(db.pool().is_healthy().await);
+}
+
+#[tokio::test]
+#[ignore = "requires a disposable PostgreSQL server"]
+async fn exact_row_cell_and_byte_limits() {
+    let db = single_slot().await;
+    let schema = field(FieldType::Int64, false);
+    let query = "SELECT n FROM generate_series(1::bigint, $1) AS n";
+    let count = |n| vec![SqlValue::Int64(n)];
+    let records = db
+        .fetch_records(query, count(100_000), &schema, None)
+        .await
+        .unwrap();
+    assert_eq!(records.len(), 100_000);
+    let page = db
+        .fetch_page(query, count(100_000), &schema, 100_000)
+        .await
+        .unwrap();
+    assert!(records.iter().flat_map(|r| r.as_bytes().unwrap()).eq(&page));
+    assert!(matches!(
+        db.fetch_records(query, count(100_001), &schema, None).await,
+        Err(FuryError::Encoding(_))
+    ));
+    assert!(matches!(
+        db.fetch_page(query, count(100_001), &schema, 100_000).await,
+        Err(FuryError::Encoding(_))
+    ));
+    assert!(matches!(
+        db.fetch_page(query, count(1), &schema, 0).await,
+        Err(FuryError::Encoding(_))
+    ));
+    assert_eq!(
+        db.execute_raw(query, count(100_001)).await.unwrap().len(),
+        100_001
+    );
+    let wide = Arc::new(ModelSchema::new(
+        "Wide",
+        vec![
+            FieldSchema::new("n", FieldType::Int64, false),
+            FieldSchema::new("m", FieldType::Int64, false),
+        ],
+    ));
+    let query = "SELECT n, n AS m FROM generate_series(1::bigint, $1) AS n";
+    assert_eq!(
+        db.fetch_records(query, count(50_000), &wide, None)
+            .await
+            .unwrap()
+            .len(),
+        50_000
+    );
+    assert!(matches!(
+        db.fetch_page(query, count(50_001), &wide, 100_000).await,
+        Err(FuryError::Encoding(_))
+    ));
+    assert!(matches!(
+        db.fetch_records(query, count(50_001), &wide, None).await,
+        Err(FuryError::Encoding(_))
+    ));
+    let schema = field(FieldType::String, false);
+    let query = "SELECT repeat('x', $1) AS n";
+    // v3 header (6), name (2), extended length (5), blob header (5).
+    let limit = 16 * 1024 * 1024;
+    let exact = || vec![SqlValue::Int32(limit - 18)];
+    let page = db.fetch_page(query, exact(), &schema, 1).await.unwrap();
+    assert_eq!(page.len(), limit as usize);
+    let records = db
+        .fetch_records(query, exact(), &schema, None)
+        .await
+        .unwrap();
+    assert_eq!(records[0].as_bytes().unwrap(), page);
+    drop(records);
+    assert_eq!(
+        db.fetch_record(query, exact(), &schema)
+            .await
+            .unwrap()
+            .as_bytes()
+            .unwrap(),
+        page
+    );
+    let overflow = || vec![SqlValue::Int32(limit - 17)];
+    assert!(matches!(
+        db.fetch_page(query, overflow(), &schema, 1).await,
+        Err(FuryError::Encoding(_))
+    ));
+    assert!(matches!(
+        db.fetch_records(query, overflow(), &schema, None).await,
+        Err(FuryError::Encoding(_))
+    ));
+    assert!(matches!(
+        db.fetch_record(query, overflow(), &schema).await,
+        Err(FuryError::Encoding(_))
+    ));
+    assert!(db.pool().is_healthy().await);
+    println!("3B limits: 100000 rows, 100000 cells, {limit} bytes");
+}
+
+#[tokio::test]
+#[ignore = "requires a disposable PostgreSQL server"]
+async fn command_counts_and_argument_boundaries() {
+    let db = single_slot().await;
+    assert_eq!(
+        db.execute_affected("CREATE TEMP TABLE counts (id bigint)", vec![])
+            .await
+            .unwrap(),
+        0
+    );
+    assert_eq!(
+        db.execute_affected("UPDATE counts SET id = 1", vec![])
+            .await
+            .unwrap(),
+        0
+    );
+    assert_eq!(
+        db.execute_affected("INSERT INTO counts VALUES (1), (2)", vec![])
+            .await
+            .unwrap(),
+        2
+    );
+    assert_eq!(
+        db.execute_affected("DELETE FROM counts", vec![])
+            .await
+            .unwrap(),
+        2
+    );
+    let schema = field(FieldType::UInt64, false);
+    let query = "SELECT $1 AS n";
+    let max = i64::MAX as u64;
+    let row = db
+        .fetch_record(query, vec![SqlValue::UInt64(max)], &schema)
+        .await
+        .unwrap();
+    assert_eq!(row.get_field_value("n"), Some(ValueType::UInt64(max)));
+    for bad in [max + 1, u64::MAX] {
+        assert!(matches!(
+            db.fetch_page(query, vec![SqlValue::UInt64(bad)], &schema, 1)
+                .await,
+            Err(FuryError::Encoding(_))
+        ));
+    }
+    assert!(matches!(
+        db.execute_affected("SELECT 1", vec![SqlValue::Null; 65536])
+            .await,
+        Err(FuryError::Encoding(_))
+    ));
+    let sql = "SELECT pg_typeof($1)::text AS n";
+    let schema = field(FieldType::String, false);
+    for (value, name) in [
+        (SqlValue::Int8(-1), "smallint"),
+        (SqlValue::UInt8(255), "smallint"),
+        (SqlValue::Int16(-1), "smallint"),
+        (SqlValue::UInt16(65535), "integer"),
+        (SqlValue::Int32(-1), "integer"),
+        (SqlValue::Null, "integer"),
+        (SqlValue::UInt32(u32::MAX), "bigint"),
+        (SqlValue::Int64(-1), "bigint"),
+        (SqlValue::UInt64(max), "bigint"),
+        (SqlValue::Float32(1.0), "real"),
+        (SqlValue::Float64(1.0), "double precision"),
+        (SqlValue::Bool(true), "boolean"),
+        (SqlValue::String("x".into()), "text"),
+        (SqlValue::Bytes(vec![]), "bytea"),
+        (SqlValue::TypedNull(FieldType::Uuid), "uuid"),
+        (SqlValue::TypedNull(FieldType::Date), "date"),
+        (
+            SqlValue::TypedNull(FieldType::DateTime),
+            "timestamp without time zone",
+        ),
+    ] {
+        let row = db.fetch_record(sql, vec![value], &schema).await.unwrap();
+        assert_eq!(
+            row.get_field_value("n"),
+            Some(ValueType::String(name.into()))
+        );
+    }
+}
+
+#[tokio::test]
+#[ignore = "requires a disposable PostgreSQL server"]
+async fn first_row_is_projected_before_the_rest_of_the_stream() {
+    let db = single_slot().await;
+    let schema = field(FieldType::Int64, false);
+    // The second large row flushes the tail of the first DataRow from
+    // PostgreSQL's output buffer. The third row sleeps.
+    let query =
+        "SELECT repeat('x', 32768) AS n, pg_sleep((i / 3) * 2) FROM generate_series(1, 3) i";
+    let start = Instant::now();
+    let error = tokio::time::timeout(
+        Duration::from_secs(1),
+        db.fetch_page(query, vec![], &schema, 3),
+    )
+    .await
+    .unwrap();
+    assert!(matches!(error, Err(FuryError::TypeMismatch { .. })));
+    println!("3B first row rejected after {:?}", start.elapsed());
+    assert!(db.pool().is_healthy().await);
+}
+
+#[tokio::test]
+#[ignore = "requires a disposable PostgreSQL server"]
+async fn shared_user_fixture() {
+    let db = single_slot().await;
+    let schema = Arc::new(ModelSchema::new(
+        "User",
+        vec![
+            FieldSchema::new("id", FieldType::Int64, false),
+            FieldSchema::new("display_name", FieldType::String, false),
+            FieldSchema::new("payload", FieldType::Bytes, false),
+            FieldSchema::new("note", FieldType::String, true),
+        ],
+    ));
+    let sql = "SELECT display_name, note, payload, id FROM (VALUES
+        (9007199254740993::bigint, 'Ada'::text, decode('', 'hex'), $2),
+        (9007199254740994::bigint, 'Лин'::text, decode('00ff', 'hex'), ''::text),
+        (9007199254740995::bigint, 'Мира'::text, decode('01', 'hex'), 'Повтор')
+    ) AS users(id, display_name, payload, note) WHERE id >= $1 ORDER BY id";
+    let args = || {
+        vec![
+            SqlValue::Int64(9007199254740993),
+            SqlValue::TypedNull(FieldType::String),
+        ]
+    };
+    let records = db
+        .fetch_records(sql, args(), &schema, Some(3))
+        .await
+        .unwrap();
+    assert_eq!(records.len(), 3);
+    for (index, (name, bytes, note)) in [
+        ("Ada", vec![], ValueType::None),
+        ("Лин", vec![0, 255], ValueType::String("".into())),
+        ("Мира", vec![1], ValueType::String("Повтор".into())),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let row = &records[index];
+        assert_eq!(
+            row.get_field_value("id"),
+            Some(ValueType::Int64(9007199254740993 + index as i64))
+        );
+        assert_eq!(
+            row.get_field_value("display_name"),
+            Some(ValueType::String(name.into()))
+        );
+        assert_eq!(
+            row.get_field_value("payload"),
+            Some(ValueType::Bytes(bytes))
+        );
+        assert_eq!(row.get_field_value("note"), Some(note));
+    }
+    let page = db.fetch_page(sql, args(), &schema, 3).await.unwrap();
+    assert!(records.iter().flat_map(|r| r.as_bytes().unwrap()).eq(&page));
+    db.pool().close().await;
+    if let Some(path) = std::env::var_os("FURY_TEST_PAGE_OUTPUT") {
+        std::fs::write(path, page).unwrap();
+    }
+}
+
+#[tokio::test]
 async fn timed_configuration_is_rejected_before_io() {
     assert!(matches!(
         DatabasePool::connect_timed("invalid", 1, 1, 1).await,
