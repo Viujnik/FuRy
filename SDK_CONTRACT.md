@@ -12,6 +12,8 @@ Sections 2–3 preserve the observed baseline and original scope options. The [t
 
 **Implemented delta for 3B.** The PostgreSQL SDKs validate static models and bounds before dispatch and check the SQL projection on actual rows. Empty many and page results carry no projection evidence. Exactly-one preserves the actual count in Rust and Python and rejects a second row in native clients. Bounded results are atomic at the SDK boundary. [Contract](docs/readiness/tasks/3B.md#public-contract) · [Local evidence](docs/readiness/evidence/3B.md)
 
+**Implemented delta for 3C.** MongoDB and ClickHouse remain independent experimental Rust adapters. MongoDB applies the effective limit on the server and rejects invalid flat projections before dispatch. ClickHouse validates the typed cursor and enforces the local page bound. Both discard incomplete pages on failure. [Contract](docs/readiness/tasks/3C.md#public-contract) · [Local evidence](docs/readiness/evidence/3C.md)
+
 ### Normative operation sheets for the next release
 
 | Contract | Signature, bounds, errors and acceptance |

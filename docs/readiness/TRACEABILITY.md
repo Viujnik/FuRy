@@ -38,6 +38,7 @@ The authoritative [index](../../PRODUCT_REQUIREMENTS.md#complete-audit-key-index
 | 1B | Rust memory registration, snapshot selection, import and legacy cache publication, WASM limits | [F05 controls, exact keys and lock timings](evidence/1B.md) |
 | 3A | Rust, Python, Go, C++ and C ABI 1 PostgreSQL lifecycle | [F03 pool limits, cancellation, reuse, TLS and shutdown](evidence/3A.md) |
 | 3B | Rust, Python, Go and C++ PostgreSQL result contracts | [F04 projection, dispatch, bounds and four-way page comparison](evidence/3B.md) |
+| 3C | Experimental Rust MongoDB and ClickHouse adapters | [Independent builds, server limits, typed cursor and recovery](evidence/3C.md) |
 
 ## Finding ownership
 
