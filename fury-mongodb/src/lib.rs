@@ -55,8 +55,7 @@ pub async fn fetch_page(
     for field in schema.fields() {
         projection.insert(field.name(), 1);
     }
-    // MongoDB interprets a projection containing only {_id: 0} as exclusion.
-    // Reject empty document projections in Page::new instead of fetching all fields.
+    // page_writer rejects an empty model, so {_id: 0} cannot fetch all other fields.
     let limit = i64::try_from(page.remaining_rows()).map_err(|_| Error::Rows)?;
     let mut cursor = collection
         .find(filter)
@@ -95,7 +94,8 @@ fn page_writer<'a>(
         return Err(Error::Projection("empty field list".into()));
     }
     for field in schema.fields() {
-        if field.name().starts_with('$')
+        if field.name().is_empty()
+            || field.name().starts_with('$')
             || field.name().contains(['.', '\0'])
             || !matches!(
                 field.field_type(),

@@ -1,0 +1,91 @@
+MongoDB regression on baseline
+test invalid_projections_fail_even_without_documents ... FAILED
+EmptyName
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 5 filtered out; finished in 0.00s
+
+ClickHouse typed cursor control before explicit toUInt64 cast
+Error: Driver(SchemaMismatch("While processing column Lap.id: attempting to (de)serialize ClickHouse type UInt8 as u64 which is not compatible"))
+test result: FAILED. 4 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.02s
+
+Final live run
+running 5 tests
+test rejects_partially_valid_batches_and_type_mismatches ... ok
+test borrowed_rows_emit_the_same_wire_as_an_individual_record ... ok
+test local_empty_ties_and_late_projection_failure ... ok
+ClickHouse 26.8.76.5
+test live_validated_cursor_matches_in_memory_rows ... ok
+ClickHouse late Wire error, next query matched 79 core bytes
+test live_ordered_ties_empty_and_late_cursor_failure ... ok
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.03s
+running 9 tests
+test invalid_projections_fail_even_without_documents ... ok
+test documents_match_core_frames_byte_for_byte ... ok
+test scalar_conversion_has_no_implicit_lossy_fallbacks ... ok
+test enforces_schema_and_resource_limits ... ok
+test borrowed_blobs_match_the_record_writer_at_length_boundaries ... ok
+test bson_milliseconds_uuid_and_integer_edges_match_core ... ok
+MongoDB 8.0.40
+test live_cursor_honors_projection_order_and_limit ... ok
+MongoDB late Type error, killCursors confirmed, next query succeeded
+test live_late_error_drops_cursor_and_allows_next_query ... ok
+test live_empty_sparse_and_effective_limit ... ok
+test result: ok. 9 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.06s
+
+Core normal dependencies
+fury-core v0.2.0 (fury-core)
+├── bincode v1.3.3
+│   └── serde v1.0.228
+│       ├── serde_core v1.0.228
+│       └── serde_derive v1.0.228 (proc-macro)
+│           ├── proc-macro2 v1.0.106
+│           │   └── unicode-ident v1.0.24
+│           ├── quote v1.0.46
+│           │   └── proc-macro2 v1.0.106 (*)
+│           └── syn v2.0.118
+│               ├── proc-macro2 v1.0.106 (*)
+│               ├── quote v1.0.46 (*)
+│               └── unicode-ident v1.0.24
+├── chrono v0.4.45
+│   ├── iana-time-zone v0.1.65
+│   │   └── core-foundation-sys v0.8.7
+│   ├── num-traits v0.2.19
+│   └── serde v1.0.228 (*)
+├── parking_lot v0.12.5
+│   ├── lock_api v0.4.14
+│   │   └── scopeguard v1.2.0
+│   └── parking_lot_core v0.9.12
+│       ├── cfg-if v1.0.4
+│       ├── libc v0.2.186
+│       └── smallvec v1.15.2
+├── serde v1.0.228 (*)
+├── thiserror v2.0.18
+│   └── thiserror-impl v2.0.18 (proc-macro)
+│       ├── proc-macro2 v1.0.106 (*)
+│       ├── quote v1.0.46 (*)
+│       └── syn v2.0.118 (*)
+└── uuid v1.23.4
+    └── getrandom v0.4.3
+        ├── cfg-if v1.0.4
+        └── libc v0.2.186
+
+Release comparison
+baseline
+fury rows=1500 bytes=110152 p50=174.8us p95=240.8us
+candidate
+fury rows=1500 bytes=110152 p50=171.4us p95=225.3us
+candidate
+fury rows=1500 bytes=110152 p50=148.4us p95=152.8us
+baseline
+fury rows=1500 bytes=110152 p50=151.2us p95=154.6us
+baseline
+fury rows=1500 bytes=110152 p50=148.2us p95=151.5us
+candidate
+fury rows=1500 bytes=110152 p50=148.0us p95=154.6us
+candidate
+fury rows=1500 bytes=110152 p50=153.4us p95=159.8us
+baseline
+fury rows=1500 bytes=110152 p50=153.5us p95=157.8us
+baseline
+fury rows=1500 bytes=110152 p50=152.7us p95=155.8us
+candidate
+fury rows=1500 bytes=110152 p50=147.4us p95=152.9us
