@@ -7,7 +7,8 @@ native=false
 adapters=false
 hotlap=false
 dependencies=false
-compatibility=false
+# Readiness PRs require the base comparison even for adapter-only or docs changes.
+compatibility=${FURY_READINESS_PR:-false}
 
 all_checks() {
     rust=true

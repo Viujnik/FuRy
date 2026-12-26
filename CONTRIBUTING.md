@@ -1,6 +1,6 @@
 # Contributing to FuRy
 
-Start by running the [browser example](README.md#run-a-complete-example). It gives you a working request to follow from SQL to the browser. Open integration pull requests against `develop`. The **FuRy required** check collects the main CI results.
+Start by running the [browser example](README.md#run-a-complete-example). It gives you a working request to follow from SQL to the browser. Open general integration pull requests against `develop`. For production readiness tasks starting with 3C, use a separate PR per task against `refactor/production-readiness` and follow the [readiness Git workflow](docs/readiness/README.md#git-workflow). The **FuRy required** check collects the main CI results.
 
 ## Show the behavior your change affects
 

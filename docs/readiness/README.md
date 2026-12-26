@@ -28,6 +28,21 @@ Read the rows in order for sequential execution. The dependency column gives the
 | [8A](tasks/8A.md) | Measure comparable release workloads and enforce regression limits | 6B | P02, P03, P07, P10, P13, P15, P17 |
 | [9A](tasks/9A.md) | Decide admission for one immutable release | 7A, 8A | P01, P02, P03, P04, P05, P06, P07, P08, P09, P10, P11, P12, P13, P14, P15, P16, P17 |
 
+## Git workflow
+
+Starting with 3C, use a separate new branch and pull request for each task. Before each task, inspect the working tree, preserve existing work and refresh the remote base. Substitute the current task ID for `3c` in the example.
+
+```sh
+git status -sb
+git fetch origin refactor/production-readiness
+git rev-parse origin/refactor/production-readiness
+git switch -c feat/readiness-3c origin/refactor/production-readiness
+```
+
+1. Record the base SHA. Review the task diff, run its local checks and commit only its changes and evidence. Push the new branch normally and open a PR targeting `refactor/production-readiness`. Never reuse a stale branch, force-push, rewrite published history or push directly to the integration branch.
+2. Verify the current PR head and base, required reviews, successful **FuRy required**, the actual **compatibility** comparison against the PR base and all task-specific jobs. A skipped or missing check, a push-only run or an earlier head cannot satisfy this gate. Fix failures without weakening checks. If the base advances, integrate the refreshed base with an ordinary merge, resolve conflicts and verify the resulting revision again.
+3. Merge the reviewed head through GitHub only after the gates pass. Fetch the integration branch again and verify the merge. Start the next task from the refreshed remote tip. A task merge grants no release or deployment authority.
+
 ## Common acceptance
 
 1. Start from the integrated refactor/production-readiness line, record the starting SHA, preserve unrelated changes and follow [project checks](../../AGENTS.md). Use the current sources and the operations in the task. B is 615eab2df58fbcf4c04fcba597723c33d6d299fd. C is the candidate under test. Target declarations describe future implementation. Existing declarations without an explicit delta stay compatible.
