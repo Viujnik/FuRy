@@ -12,6 +12,12 @@ Work in a checkout with the bindings in it. The commands below run against the l
 
 Use the language guides for installation and linking. [Python](fury-py/README.md) · [Go](fury-go/README.md) · [C++](fury-cpp/README.md) · [Browser](fury-ts/README.md)
 
+## Reproduce the dependency checks
+
+Use the workspace lock with Rust 1.94.1. Run `cargo audit --deny unsound --deny yanked` with cargo-audit 0.22.2. Run the three npm lock audits and both Python checks from the [dependencies job](.github/workflows/quality.yml) with Node 22.14.0, pip-audit 2.10.1 and uv 0.9.13. The quiz export requires hashes. A failed check blocks admission. Check the [2A evidence](docs/readiness/evidence/2A.md) for the tested graph, remaining maintenance warnings and consumer results.
+
+Use a separate environment for the [PostgreSQL benchmark](benches/README.md). The fast JSON case records msgspec 0.23.0. The SQL seed drops and recreates `users` in the selected database. Use a disposable instance and a new output directory for each run.
+
 ## Share the same model
 
 Pick names and widths for the fields at the wire boundary. Python `int`, Go `int64` and C++ `std::int64_t` represent the same signed value. Use `str | None`, `*string` and `std::optional<std::string>` for the same nullable text. Go maps `DisplayName` to `display_name`. A `fury` tag overrides the spelling. In C++ pass the field once in the model declaration.

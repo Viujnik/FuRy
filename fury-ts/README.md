@@ -2,6 +2,8 @@
 
 A browser build needs the WASM module and the registry generated for your models. Load them together. A `WasmRegistry` belongs to one client, so you can hold separate registries for accounts and shipping or for two versions of an API.
 
+The [tested release builds](../docs/readiness/evidence/2A.md) use wasm-pack 0.15.0 and Node 22.14.0. The wasm32 graph resolves pin-project-lite 0.2.19 through futures-util and js-sys. The Node and web builds passed the binding checks with the same generated declarations.
+
 The constructor checks the 4 MiB limit before copying the JavaScript bytes. It imports the fixed-width registry cache and resolves field names by their declared positions, including when a frame supplies fields in another order. It throws on invalid cache data, including duplicate fields. [Registry limits](../fury-core/README.md#restoring-a-model) · [Tested versions](../docs/readiness/evidence/1A.md)
 
 ```typescript

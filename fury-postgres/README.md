@@ -16,6 +16,8 @@ cargo bench --locked -p fury-postgres --bench query_page
 
 Set `FURY_TEST_DATABASE_URL` to include a disposable PostgreSQL server in the benchmark. Without that variable the same serialization strategies exercise an in-memory source. The [benchmark guide](../benches/README.md) describes the measured paths.
 
+The [tested lock](../docs/readiness/evidence/2A.md) pairs sqlx-core and sqlx-postgres 0.9.0. The async graph resolves pin-project-lite 0.2.19. The JSON comparison uses serde_json 1.0.157 as a development dependency. The live tests covered PostgreSQL 17.12 and temporary local clusters on 15.17.
+
 ## Native clients
 
 Build `cargo build --locked --release -p fury-postgres-ffi` from the workspace. Its native SDK distribution consists of the shared library and C headers. The library is composed in [ffi/](ffi), where the PostgreSQL functions and the common codec are linked together. Link it as the sole FuRy library in an application that uses those functions. The base ABI has no database dependency.

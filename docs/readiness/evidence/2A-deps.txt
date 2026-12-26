@@ -1,0 +1,406 @@
+### RustSec at 6e44d47
+Fetching advisory database from `https://github.com/RustSec/advisory-db.git`
+      Loaded 1691 security advisories (from ~/.cargo/advisory-db)
+    Updating crates.io index
+    Scanning Cargo.lock for vulnerabilities (312 crate dependencies)
+Crate:     serde_json
+Version:   1.0.150
+Title:     Parsing Value from untrusted input can overflow stack
+Date:      2026-12-06
+ID:        RUSTSEC-2026-0650
+URL:       https://rustsec.org/advisories/RUSTSEC-2026-0650
+Solution:  Upgrade to >=1.0.157
+
+Crate:     serde_json
+Version:   1.0.150
+Title:     Deserializing RawValue from Map skips JSON validation
+Date:      2026-12-06
+ID:        RUSTSEC-2026-0649
+URL:       https://rustsec.org/advisories/RUSTSEC-2026-0649
+Solution:  Upgrade to >=1.0.157
+
+Crate:     serde_json
+Version:   1.0.150
+Title:     Deserialization of `bool` in a map key can produce non-UTF-8 error message
+Date:      2026-12-06
+ID:        RUSTSEC-2026-0659
+URL:       https://rustsec.org/advisories/RUSTSEC-2026-0659
+Solution:  Upgrade to >=1.0.156
+
+Crate:     bincode
+Version:   1.3.3
+Warning:   unmaintained
+Title:     Bincode is unmaintained
+Date:      2025-12-16
+ID:        RUSTSEC-2025-0141
+URL:       https://rustsec.org/advisories/RUSTSEC-2025-0141
+
+Crate:     chrono
+Version:   0.4.45
+Warning:   unmaintained
+Title:     chrono is unmaintained
+Date:      2026-09-14
+ID:        RUSTSEC-2026-0543
+URL:       https://rustsec.org/advisories/RUSTSEC-2026-0543
+
+Crate:     paste
+Version:   1.0.15
+Warning:   unmaintained
+Title:     paste - no longer maintained
+Date:      2024-10-07
+ID:        RUSTSEC-2024-0436
+URL:       https://rustsec.org/advisories/RUSTSEC-2024-0436
+
+Crate:     pin-project-lite
+Version:   0.2.17
+Warning:   yanked
+
+error: 3 vulnerabilities found!
+error: 1 denied warning found!
+warning: 3 allowed warnings found
+
+### RustSec at 15137b3
+Fetching advisory database from `https://github.com/RustSec/advisory-db.git`
+      Loaded 1691 security advisories (from ~/.cargo/advisory-db)
+    Updating crates.io index
+    Scanning Cargo.lock for vulnerabilities (312 crate dependencies)
+Crate:     bincode
+Version:   1.3.3
+Warning:   unmaintained
+Title:     Bincode is unmaintained
+Date:      2025-12-16
+ID:        RUSTSEC-2025-0141
+URL:       https://rustsec.org/advisories/RUSTSEC-2025-0141
+
+Crate:     chrono
+Version:   0.4.45
+Warning:   unmaintained
+Title:     chrono is unmaintained
+Date:      2026-09-14
+ID:        RUSTSEC-2026-0543
+URL:       https://rustsec.org/advisories/RUSTSEC-2026-0543
+
+Crate:     paste
+Version:   1.0.15
+Warning:   unmaintained
+Title:     paste - no longer maintained
+Date:      2024-10-07
+ID:        RUSTSEC-2024-0436
+URL:       https://rustsec.org/advisories/RUSTSEC-2024-0436
+
+warning: 3 allowed warnings found
+
+### serde_json before
+serde_json v1.0.150
+├── criterion v0.5.1
+│   [dev-dependencies]
+│   ├── fury-core v0.2.0 (<repo>/fury-core)
+│   │   ├── fury-cli v0.1.0 (<repo>/fury-cli)
+│   │   ├── fury-clickhouse v0.1.0 (<repo>/fury-clickhouse)
+│   │   ├── fury-example-mongodb-laps v0.0.0 (<repo>/examples/rust/mongodb/laps)
+│   │   ├── fury-example-roundtrip v0.0.0 (<repo>/examples/rust/memory/roundtrip)
+│   │   ├── fury-ffi v0.1.0 (<repo>/fury-ffi)
+│   │   │   └── fury-postgres-ffi v0.1.0 (<repo>/fury-postgres/ffi)
+│   │   ├── fury-mongodb v0.1.0 (<repo>/fury-mongodb)
+│   │   │   └── fury-example-mongodb-laps v0.0.0 (<repo>/examples/rust/mongodb/laps)
+│   │   ├── fury-postgres v0.1.0 (<repo>/fury-postgres)
+│   │   │   └── fury-postgres-ffi v0.1.0 (<repo>/fury-postgres/ffi)
+│   │   ├── fury-postgres-ffi v0.1.0 (<repo>/fury-postgres/ffi)
+│   │   ├── fury-py v0.1.0 (<repo>/fury-py)
+│   │   └── fury-ts v0.1.0 (<repo>/fury-ts)
+│   ├── fury-ffi v0.1.0 (<repo>/fury-ffi) (*)
+│   └── fury-postgres v0.1.0 (<repo>/fury-postgres) (*)
+├── fury-example-mongodb-laps v0.0.0 (<repo>/examples/rust/mongodb/laps)
+└── tinytemplate v1.2.1
+    └── criterion v0.5.1 (*)
+[dev-dependencies]
+├── fury-core v0.2.0 (<repo>/fury-core) (*)
+└── fury-postgres v0.1.0 (<repo>/fury-postgres) (*)
+
+### serde_json after
+serde_json v1.0.157
+├── criterion v0.5.1
+│   [dev-dependencies]
+│   ├── fury-core v0.2.0 (<repo>/fury-core)
+│   │   ├── fury-cli v0.1.0 (<repo>/fury-cli)
+│   │   ├── fury-clickhouse v0.1.0 (<repo>/fury-clickhouse)
+│   │   ├── fury-example-mongodb-laps v0.0.0 (<repo>/examples/rust/mongodb/laps)
+│   │   ├── fury-example-roundtrip v0.0.0 (<repo>/examples/rust/memory/roundtrip)
+│   │   ├── fury-ffi v0.1.0 (<repo>/fury-ffi)
+│   │   │   └── fury-postgres-ffi v0.1.0 (<repo>/fury-postgres/ffi)
+│   │   ├── fury-mongodb v0.1.0 (<repo>/fury-mongodb)
+│   │   │   └── fury-example-mongodb-laps v0.0.0 (<repo>/examples/rust/mongodb/laps)
+│   │   ├── fury-postgres v0.1.0 (<repo>/fury-postgres)
+│   │   │   └── fury-postgres-ffi v0.1.0 (<repo>/fury-postgres/ffi)
+│   │   ├── fury-postgres-ffi v0.1.0 (<repo>/fury-postgres/ffi)
+│   │   ├── fury-py v0.1.0 (<repo>/fury-py)
+│   │   └── fury-ts v0.1.0 (<repo>/fury-ts)
+│   ├── fury-ffi v0.1.0 (<repo>/fury-ffi) (*)
+│   └── fury-postgres v0.1.0 (<repo>/fury-postgres) (*)
+├── fury-example-mongodb-laps v0.0.0 (<repo>/examples/rust/mongodb/laps)
+└── tinytemplate v1.2.1
+    └── criterion v0.5.1 (*)
+[dev-dependencies]
+├── fury-core v0.2.0 (<repo>/fury-core) (*)
+└── fury-postgres v0.1.0 (<repo>/fury-postgres) (*)
+
+### pin-project-lite before
+pin-project-lite v0.2.17
+├── event-listener v5.4.2
+│   └── sqlx-core v0.9.0
+│       ├── fury-postgres v0.1.0 (<repo>/fury-postgres)
+│       │   └── fury-postgres-ffi v0.1.0 (<repo>/fury-postgres/ffi)
+│       └── sqlx-postgres v0.9.0
+│           └── fury-postgres v0.1.0 (<repo>/fury-postgres) (*)
+├── futures-util v0.3.32
+│   ├── clickhouse v0.14.2
+│   │   └── fury-clickhouse v0.1.0 (<repo>/fury-clickhouse)
+│   ├── fury-postgres v0.1.0 (<repo>/fury-postgres) (*)
+│   ├── hyper-util v0.1.21
+│   │   ├── clickhouse v0.14.2 (*)
+│   │   └── hyper-rustls v0.27.10
+│   │       └── clickhouse v0.14.2 (*)
+│   ├── js-sys v0.3.103
+│   │   └── fury-ts v0.1.0 (<repo>/fury-ts)
+│   ├── mongodb v3.10.2
+│   │   ├── fury-example-mongodb-laps v0.0.0 (<repo>/examples/rust/mongodb/laps)
+│   │   └── fury-mongodb v0.1.0 (<repo>/fury-mongodb)
+│   │       └── fury-example-mongodb-laps v0.0.0 (<repo>/examples/rust/mongodb/laps)
+│   ├── sqlx-core v0.9.0 (*)
+│   ├── sqlx-postgres v0.9.0 (*)
+│   └── tokio-util v0.7.20
+│       └── mongodb v3.10.2 (*)
+├── http-body-util v0.1.5
+│   └── clickhouse v0.14.2 (*)
+├── hyper v1.13.0
+│   ├── clickhouse v0.14.2 (*)
+│   ├── hyper-rustls v0.27.10 (*)
+│   └── hyper-util v0.1.21 (*)
+├── hyper-util v0.1.21 (*)
+├── tokio v1.53.3
+│   ├── clickhouse v0.14.2 (*)
+│   ├── fury-postgres-ffi v0.1.0 (<repo>/fury-postgres/ffi)
+│   ├── hyper v1.13.0 (*)
+│   ├── hyper-rustls v0.27.10 (*)
+│   ├── hyper-util v0.1.21 (*)
+│   ├── mongodb v3.10.2 (*)
+│   ├── sqlx-core v0.9.0 (*)
+│   ├── tokio-rustls v0.26.6
+│   │   ├── hyper-rustls v0.27.10 (*)
+│   │   └── mongodb v3.10.2 (*)
+│   ├── tokio-stream v0.1.18
+│   │   └── sqlx-core v0.9.0 (*)
+│   └── tokio-util v0.7.20 (*)
+│   [dev-dependencies]
+│   ├── fury-clickhouse v0.1.0 (<repo>/fury-clickhouse)
+│   ├── fury-mongodb v0.1.0 (<repo>/fury-mongodb) (*)
+│   └── fury-postgres v0.1.0 (<repo>/fury-postgres) (*)
+├── tokio-stream v0.1.18 (*)
+├── tokio-util v0.7.20 (*)
+└── tracing v0.1.44
+    ├── hyper-util v0.1.21 (*)
+    ├── sqlx-core v0.9.0 (*)
+    └── sqlx-postgres v0.9.0 (*)
+
+### pin-project-lite after
+pin-project-lite v0.2.19
+├── event-listener v5.4.2
+│   └── sqlx-core v0.9.0
+│       ├── fury-postgres v0.1.0 (<repo>/fury-postgres)
+│       │   └── fury-postgres-ffi v0.1.0 (<repo>/fury-postgres/ffi)
+│       └── sqlx-postgres v0.9.0
+│           └── fury-postgres v0.1.0 (<repo>/fury-postgres) (*)
+├── futures-util v0.3.32
+│   ├── clickhouse v0.14.2
+│   │   └── fury-clickhouse v0.1.0 (<repo>/fury-clickhouse)
+│   ├── fury-postgres v0.1.0 (<repo>/fury-postgres) (*)
+│   ├── hyper-util v0.1.21
+│   │   ├── clickhouse v0.14.2 (*)
+│   │   └── hyper-rustls v0.27.10
+│   │       └── clickhouse v0.14.2 (*)
+│   ├── js-sys v0.3.103
+│   │   └── fury-ts v0.1.0 (<repo>/fury-ts)
+│   ├── mongodb v3.10.2
+│   │   ├── fury-example-mongodb-laps v0.0.0 (<repo>/examples/rust/mongodb/laps)
+│   │   └── fury-mongodb v0.1.0 (<repo>/fury-mongodb)
+│   │       └── fury-example-mongodb-laps v0.0.0 (<repo>/examples/rust/mongodb/laps)
+│   ├── sqlx-core v0.9.0 (*)
+│   ├── sqlx-postgres v0.9.0 (*)
+│   └── tokio-util v0.7.20
+│       └── mongodb v3.10.2 (*)
+├── http-body-util v0.1.5
+│   └── clickhouse v0.14.2 (*)
+├── hyper v1.13.0
+│   ├── clickhouse v0.14.2 (*)
+│   ├── hyper-rustls v0.27.10 (*)
+│   └── hyper-util v0.1.21 (*)
+├── hyper-util v0.1.21 (*)
+├── tokio v1.53.3
+│   ├── clickhouse v0.14.2 (*)
+│   ├── fury-postgres-ffi v0.1.0 (<repo>/fury-postgres/ffi)
+│   ├── hyper v1.13.0 (*)
+│   ├── hyper-rustls v0.27.10 (*)
+│   ├── hyper-util v0.1.21 (*)
+│   ├── mongodb v3.10.2 (*)
+│   ├── sqlx-core v0.9.0 (*)
+│   ├── tokio-rustls v0.26.6
+│   │   ├── hyper-rustls v0.27.10 (*)
+│   │   └── mongodb v3.10.2 (*)
+│   ├── tokio-stream v0.1.18
+│   │   └── sqlx-core v0.9.0 (*)
+│   └── tokio-util v0.7.20 (*)
+│   [dev-dependencies]
+│   ├── fury-clickhouse v0.1.0 (<repo>/fury-clickhouse)
+│   ├── fury-mongodb v0.1.0 (<repo>/fury-mongodb) (*)
+│   └── fury-postgres v0.1.0 (<repo>/fury-postgres) (*)
+├── tokio-stream v0.1.18 (*)
+├── tokio-util v0.7.20 (*)
+└── tracing v0.1.44
+    ├── hyper-util v0.1.21 (*)
+    ├── sqlx-core v0.9.0 (*)
+    └── sqlx-postgres v0.9.0 (*)
+
+### paste
+paste v1.0.15 (proc-macro)
+└── higher-kinded-types v0.2.1
+    └── polonius-the-crab v0.5.0
+        └── clickhouse v0.14.2
+            └── fury-clickhouse v0.1.0 (<repo>/fury-clickhouse)
+
+### Python postgres feature
+pin-project-lite v0.2.19
+├── event-listener v5.4.2
+│   └── sqlx-core v0.9.0
+│       ├── fury-postgres v0.1.0 (<repo>/fury-postgres)
+│       │   └── fury-py v0.1.0 (<repo>/fury-py)
+│       └── sqlx-postgres v0.9.0
+│           └── fury-postgres v0.1.0 (<repo>/fury-postgres) (*)
+├── futures-util v0.3.32
+│   ├── fury-postgres v0.1.0 (<repo>/fury-postgres) (*)
+│   ├── pyo3-async-runtimes v0.29.0
+│   │   └── fury-py v0.1.0 (<repo>/fury-py)
+│   ├── sqlx-core v0.9.0 (*)
+│   └── sqlx-postgres v0.9.0 (*)
+├── pyo3-async-runtimes v0.29.0 (*)
+├── tokio v1.53.3
+│   ├── pyo3-async-runtimes v0.29.0 (*)
+│   ├── sqlx-core v0.9.0 (*)
+│   └── tokio-stream v0.1.18
+│       └── sqlx-core v0.9.0 (*)
+├── tokio-stream v0.1.18 (*)
+└── tracing v0.1.44
+    ├── sqlx-core v0.9.0 (*)
+    └── sqlx-postgres v0.9.0 (*)
+
+### WASM
+pin-project-lite v0.2.19
+└── futures-util v0.3.32
+    └── js-sys v0.3.103
+        ├── chrono v0.4.45
+        │   ├── fury-core v0.2.0 (<repo>/fury-core)
+        │   │   └── fury-ts v0.1.0 (<repo>/fury-ts)
+        │   └── fury-ts v0.1.0 (<repo>/fury-ts)
+        └── fury-ts v0.1.0 (<repo>/fury-ts)
+
+### orjson 3.11.6
+WARNING:pip_audit._cli:--no-deps is supported, but users are encouraged to fully hash their pinned dependencies
+WARNING:pip_audit._cli:Consider using a tool like `pip-compile`: https://pip-tools.readthedocs.io/en/latest/#using-hashes
+Found 6 known vulnerabilities in 1 package
+Name   Version ID              Fix Versions
+------ ------- --------------- ------------
+orjson 3.11.6  PYSEC-2026-4405
+orjson 3.11.6  PYSEC-2026-4403
+orjson 3.11.6  PYSEC-2026-4406
+orjson 3.11.6  PYSEC-2026-4406
+orjson 3.11.6  PYSEC-2026-4403
+orjson 3.11.6  PYSEC-2026-4405
+
+### orjson 3.11.7
+WARNING:pip_audit._cli:--no-deps is supported, but users are encouraged to fully hash their pinned dependencies
+WARNING:pip_audit._cli:Consider using a tool like `pip-compile`: https://pip-tools.readthedocs.io/en/latest/#using-hashes
+Found 6 known vulnerabilities in 1 package
+Name   Version ID              Fix Versions
+------ ------- --------------- ------------
+orjson 3.11.7  PYSEC-2026-4405
+orjson 3.11.7  PYSEC-2026-4403
+orjson 3.11.7  PYSEC-2026-4406
+orjson 3.11.7  PYSEC-2026-4406
+orjson 3.11.7  PYSEC-2026-4403
+orjson 3.11.7  PYSEC-2026-4405
+
+### orjson 3.11.8
+WARNING:pip_audit._cli:--no-deps is supported, but users are encouraged to fully hash their pinned dependencies
+WARNING:pip_audit._cli:Consider using a tool like `pip-compile`: https://pip-tools.readthedocs.io/en/latest/#using-hashes
+Found 6 known vulnerabilities in 1 package
+Name   Version ID              Fix Versions
+------ ------- --------------- ------------
+orjson 3.11.8  PYSEC-2026-4405
+orjson 3.11.8  PYSEC-2026-4403
+orjson 3.11.8  PYSEC-2026-4406
+orjson 3.11.8  PYSEC-2026-4406
+orjson 3.11.8  PYSEC-2026-4403
+orjson 3.11.8  PYSEC-2026-4405
+
+### orjson 3.11.9
+WARNING:pip_audit._cli:--no-deps is supported, but users are encouraged to fully hash their pinned dependencies
+WARNING:pip_audit._cli:Consider using a tool like `pip-compile`: https://pip-tools.readthedocs.io/en/latest/#using-hashes
+Found 6 known vulnerabilities in 1 package
+Name   Version ID              Fix Versions
+------ ------- --------------- ------------
+orjson 3.11.9  PYSEC-2026-4405
+orjson 3.11.9  PYSEC-2026-4403
+orjson 3.11.9  PYSEC-2026-4406
+orjson 3.11.9  PYSEC-2026-4406
+orjson 3.11.9  PYSEC-2026-4403
+orjson 3.11.9  PYSEC-2026-4405
+
+### orjson 3.12.0
+WARNING:pip_audit._cli:--no-deps is supported, but users are encouraged to fully hash their pinned dependencies
+WARNING:pip_audit._cli:Consider using a tool like `pip-compile`: https://pip-tools.readthedocs.io/en/latest/#using-hashes
+Found 8 known vulnerabilities in 1 package
+Name   Version ID              Fix Versions
+------ ------- --------------- ------------
+orjson 3.12.0  PYSEC-2026-4404
+orjson 3.12.0  PYSEC-2026-4405
+orjson 3.12.0  PYSEC-2026-4403
+orjson 3.12.0  PYSEC-2026-4406
+orjson 3.12.0  PYSEC-2026-4406
+orjson 3.12.0  PYSEC-2026-4403
+orjson 3.12.0  PYSEC-2026-4404
+orjson 3.12.0  PYSEC-2026-4405
+
+### orjson 3.13.0
+WARNING:pip_audit._cli:--no-deps is supported, but users are encouraged to fully hash their pinned dependencies
+WARNING:pip_audit._cli:Consider using a tool like `pip-compile`: https://pip-tools.readthedocs.io/en/latest/#using-hashes
+Found 8 known vulnerabilities in 1 package
+Name   Version ID              Fix Versions
+------ ------- --------------- ------------
+orjson 3.13.0  PYSEC-2026-4404
+orjson 3.13.0  PYSEC-2026-4405
+orjson 3.13.0  PYSEC-2026-4403
+orjson 3.13.0  PYSEC-2026-4406
+orjson 3.13.0  PYSEC-2026-4406
+orjson 3.13.0  PYSEC-2026-4403
+orjson 3.13.0  PYSEC-2026-4404
+orjson 3.13.0  PYSEC-2026-4405
+
+### Benchmark requirements
+WARNING:pip_audit._cli:--no-deps is supported, but users are encouraged to fully hash their pinned dependencies
+WARNING:pip_audit._cli:Consider using a tool like `pip-compile`: https://pip-tools.readthedocs.io/en/latest/#using-hashes
+No known vulnerabilities found
+
+### Quiz export
+No known vulnerabilities found
+
+### TypeScript interop
+found 0 vulnerabilities
+
+### Node page
+found 0 vulnerabilities
+
+### Quiz codecs
+found 0 vulnerabilities
+
+### Workspace graph (all normal, build and dev edges, including repeated paths)
+76 occurrences: pin-project-lite v0.2.17 -> pin-project-lite v0.2.19
+53 occurrences: serde_json v1.0.150 -> serde_json v1.0.157

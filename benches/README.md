@@ -119,6 +119,10 @@ FURY_BENCH_ROWS=128 FURY_BENCH_DSN="$DISPOSABLE_DSN" \
 
 Python latency includes query execution and driver work. The `fury_fetch_page` variant returns the complete page. The older `fury_to_bytes` variant encodes Python models and sums the resulting lengths. The asyncpg variants materialize driver rows and encode them with JSON, MessagePack, or FlatBuffers. Criterion's Rust microbenchmarks include native codec work and an 8 KiB byte field. JSON represents the binary field as base64. MessagePack and FlatBuffers store it natively.
 
+The compact JSON case `asyncpg_to_json_msgspec` uses msgspec 0.23.0. The runner records the installed version in the result and fixture metadata. Use a fresh timestamp. The runner refuses to reuse a directory containing `env.json`. Keep historical `asyncpg_to_json_orjson` results under their original names.
+
+The [2A comparison](../docs/readiness/evidence/2A.md) explains the security-driven replacement and reports its cost. On the default 1,000-row corpus both serializers produced 7,260,753 identical bytes. CI checks the original SHA-256 after seeding a disposable database. Custom row counts or data require their own reference digest.
+
 ## Crate benchmarks
 
 ```sh

@@ -1,6 +1,6 @@
 # FuRy implementation roadmap
 
-The design follows the review at f8680ae. Local implementation evidence is available for [1A](evidence/1A.md) and [1B](evidence/1B.md). The next sequential task is **[2A](tasks/2A.md)**. The baseline exception does not apply. No task grants permission to merge, release or change a public contract outside its named delta.
+The design follows the review at f8680ae. Local implementation evidence is available for [1A](evidence/1A.md), [1B](evidence/1B.md) and [2A](evidence/2A.md). After the 2A quality gate passes, the next sequential task is **[3A](tasks/3A.md)**. The baseline exception does not apply. No task grants permission to merge, release or change a public contract outside its named delta.
 
 [Target architecture](TARGET_ARCHITECTURE.md) · [Compatibility and migration](COMPATIBILITY.md) · [Product requirements](../../PRODUCT_REQUIREMENTS.md) · [SDK contract](../../SDK_CONTRACT.md) · [Baseline](../../BASELINE.md) · [Evidence](../../ARCHITECTURE_DECISIONS.md)
 

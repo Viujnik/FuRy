@@ -12,3 +12,5 @@ cargo run --locked --release -p fury-example-mongodb-laps -- all 1500
 ```
 
 The live test uses a disposable MongoDB instance. The [laps example](../examples/rust/mongodb/laps) compares in-memory encoders with BSON and JSON. Use the MongoDB driver for writes and transactions. The FuRy adapter is exposed from Rust.
+
+The [tested graph](../docs/readiness/evidence/2A.md) uses MongoDB driver 3.10.2 with pin-project-lite 0.2.19 in the async dependencies. The laps example directly uses serde_json 1.0.157 for its comparison. Live projection tests ran against MongoDB 8.0.40.

@@ -9,6 +9,8 @@ FURY_PY_POSTGRES=1 FURY_PYTHON=python3.14 bash scripts/check-bindings.sh
 
 For a direct Maturin build, pass `--features extension-module` for models or `--features extension-module,postgres` to include the PostgreSQL client.
 
+Both wheels were installed and tested with CPython 3.14.10 and maturin 1.14.1 on macOS arm64. The PostgreSQL wheel uses SQLx 0.9.0 with pin-project-lite 0.2.19 in its async dependencies. Install msgspec 0.23.0 separately for the [PostgreSQL benchmark](../benches/README.md). [Build and exchange results](../docs/readiness/evidence/2A.md)
+
 ## Query PostgreSQL
 
 Define a model for the columns an endpoint returns. For example, an account list can return a stable ID and a name.

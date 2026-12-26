@@ -6,6 +6,8 @@ Keep the query ordered and bounded and match its exact types, including the null
 
 The pinned Rust driver understands LZ4 for compressed responses. Servers that default to ZSTD require an explicit choice on the client.
 
+The [tested graph](../docs/readiness/evidence/2A.md) uses driver 0.14.2 with pin-project-lite 0.2.19 in the async dependencies. Live cursor tests on ClickHouse 26.8.76.5 compared output bytes with the in-memory writer.
+
 ```rust
 use clickhouse::{Client, Compression};
 

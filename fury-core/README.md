@@ -2,6 +2,8 @@
 
 The Rust crate provides schema definitions, the wire codec, and record and page validation. For SQL queries, use the separate [PostgreSQL adapter](../fury-postgres/README.md).
 
+The [tested workspace](../docs/readiness/evidence/2A.md) resolves serde_json 1.0.157 for core tests and benchmarks. Registry import uses bincode 1.3.3 and the fixed-width limits below. The codec uses chrono 0.4.45 for date and time values.
+
 ```sh
 cargo run --locked -p fury-example-roundtrip
 cargo doc --locked --open --no-deps -p fury-core
