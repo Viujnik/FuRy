@@ -63,6 +63,8 @@ restored = User.from_bytes(row.to_bytes())
 restored.update_field("display_name", "Ада")
 ```
 
-Class field defaults apply when a keyword is omitted. Assignment to a declared field updates the frame using the same validation as `update_field`. A returned list or dictionary is a Python value. Assign it back to persist an in-place mutation. A missing nullable field in an older frame reads as `None`. Ordinary model imports keep schemas in memory. The CLI explicitly exports the registry for generated clients.
+Class field defaults apply when a keyword is omitted. Assignment to a declared field updates the frame using the same validation as `update_field`. A returned list or dictionary is a Python value. Assign it back to persist an in-place mutation. A missing nullable field in an older frame reads as `None`.
+
+Ordinary model imports register schemas in memory. During CLI emission the legacy path requires a successful cache write for each registration. A failed encoding or write rejects that registration. The 4 MiB limit applies to the complete serialized registry, so a valid in-memory model can fail during emission. [Registry behavior and tested versions](../docs/readiness/evidence/1B.md)
 
 Lists and maps use `list[T]` and `dict[K, V]`. Use `Annotated[int, "UInt64"]` or another core integer width when the default signed 64-bit `int` does not match the protocol. `Annotated[float, "Float32"]` selects single precision. UUID fields return `uuid.UUID` values. The serializer validates type, depth and size, and a failed update preserves the existing record.

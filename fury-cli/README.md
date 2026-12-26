@@ -20,4 +20,4 @@ FURY_PYTHON="$PWD/target/bindings/current/venv/bin/python" \
 
 The generator writes `order.ts` and `.fury_registry.bin`. Import the class from the generated file and publish the registry with the client. [WASM setup](../fury-ts/README.md)
 
-Generation executes the selected Python source to register its models. Use `--src all` to generate from the registry in the current directory. Generate into a fresh output directory when you publish a release.
+Generation executes the selected Python source to register its models in the working-directory cache. Each registration requires the complete cache to fit within 4 MiB. The output registry contains the selected models when generating into a separate directory. Use `--src all` to generate from the entire working-directory registry. For a release, use a private working directory and a fresh output directory. [Publication guidance](../fury-core/README.md#memory-registration-and-snapshot-export)

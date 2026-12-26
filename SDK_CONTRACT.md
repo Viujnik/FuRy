@@ -6,6 +6,8 @@ Sections 2–3 preserve the observed baseline and original scope options. The [t
 
 **Implemented delta for 1A.** Rust `ModelSchema` restores its name index on successful Serde decoding. Semantic validation remains explicit for direct callers and precedes registry publication. The stored shape, cache format and frame versions are preserved. [Contract](docs/readiness/tasks/1A.md#public-contract) · [Local evidence](docs/readiness/evidence/1A.md)
 
+**Implemented delta for 1B.** Rust `SchemaRegistry::insert` and `insert_stable` register in memory. Use one `get_all_schemas` capture and `encode_schemas` for a selected snapshot of up to 4 MiB. The caller owns publication and the legacy cache calls retain their failure policies. [Contract](docs/readiness/tasks/1B.md#public-contract) · [Local evidence](docs/readiness/evidence/1B.md)
+
 ### Normative operation sheets for the next release
 
 | Contract | Signature, bounds, errors and acceptance |

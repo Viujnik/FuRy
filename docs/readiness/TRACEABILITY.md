@@ -35,6 +35,7 @@ The authoritative [index](../../PRODUCT_REQUIREMENTS.md#complete-audit-key-index
 | Task | Profile and operation | Evidence |
 |---|---|---|
 | 1A | Rust schema restoration, registry import, scalar record and page, PostgreSQL projection | [F01 controls, exact keys and release measurements](evidence/1A.md) |
+| 1B | Rust memory registration, snapshot selection, import and legacy cache publication, WASM limits | [F05 controls, exact keys and lock timings](evidence/1B.md) |
 
 ## Finding ownership
 

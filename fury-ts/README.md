@@ -32,4 +32,4 @@ Use `getBigInt` and `setBigInt` when working with exact Int64 or UInt64 fields o
 
 Generated UUID properties are strings. An invalid UUID fails before changing the record. The TypeScript generator reports the model and field when it encounters a list, map or nested object.
 
-Existing applications can load their global registry with `loadRegistry` and use generated classes or global `decodePage`. The global decoder returns small 64-bit integers as numbers and larger ones as bigint. [Code generation](../fury-cli/README.md) · [A complete browser example](../examples/python/postgresql/browser-records/INTERNALS.md)
+Existing applications can load their global registry with `loadRegistry` and use generated classes or global `decodePage`. Each successful load adds or replaces models and retains unrelated entries. Use a fresh `WasmRegistry` for each independent bundle. The global decoder returns small 64-bit integers as numbers and larger ones as bigint. [Code generation](../fury-cli/README.md) · [A complete browser example](../examples/python/postgresql/browser-records/INTERNALS.md)

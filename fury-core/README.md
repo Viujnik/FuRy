@@ -15,6 +15,47 @@ Use direct deserialization for trusted data. Structural errors come from the des
 
 For registry bytes, `SchemaRegistry::import_cache` checks the fixed-width bincode layout before deserialization. The limits are 4 MiB, 4,096 models, 4,096 fields per model, 1–255 UTF-8 bytes per name and type depth 16 from root depth zero. Import validates the complete set before publication. Failed validation during registration or import preserves the prior entries and revision. [Restoration tests](tests/registry_limits.rs) · [Tested versions and results](../docs/readiness/evidence/1A.md)
 
+## Memory registration and snapshot export
+
+Start with `SchemaRegistry::default()` for an empty registry. The legacy `new()` can read `.fury_registry.bin` from the working directory. Cloning a registry shares its live state. Use `insert` for replacement or `insert_stable` to reject a change in field order, name, type or nullability under an existing model ID. Both consume a model and return `Result<()>`. Success advances the shared revision once, even for an identical model. At saturation `revision()` returns `None` and callers must refresh their lookups. Invalid input, a stable conflict or a new ID at capacity returns `InvalidSchema` with the old map and revision intact.
+
+The 4,194,304-byte ceiling applies to one serialized artifact. A registry can hold more after separate imports or inserts. Capture the sorted `Arc` values once, then select and encode outside the read lock. A later replacement leaves this capture readable. This example rejects unknown IDs and lets the encoder reject repeated names.
+
+```rust
+use fury_core::{
+    error::{FuryError, Result},
+    schema::registry::{ModelSchema, SchemaRegistry},
+};
+
+fn export_selected(registry: &SchemaRegistry, ids: &[&str]) -> Result<Vec<u8>> {
+    let snapshot = registry.get_all_schemas();
+    if ids.len() > snapshot.len() {
+        return Err(FuryError::InvalidSchema("too many requested model IDs".into()));
+    }
+    let selected = ids.iter().map(|&id| {
+        snapshot.binary_search_by_key(&id, |schema| schema.name())
+            .map(|index| snapshot[index].as_ref())
+            .map_err(|_| FuryError::SchemaNotFound(id.into()))
+    }).collect::<Result<Vec<_>>>()?;
+    SchemaRegistry::encode_schemas(selected)
+}
+
+fn main() -> Result<()> {
+    let registry = SchemaRegistry::default();
+    registry.insert_stable(ModelSchema::new("Order", vec![]))?;
+    registry.insert(ModelSchema::new("Internal", vec![]))?;
+    let bytes = export_selected(&registry, &["Order"])?;
+    let reader = SchemaRegistry::default();
+    reader.import_cache(&bytes)?;
+    assert_eq!(reader.list_models(), ["Order"]);
+    Ok(())
+}
+```
+
+An export failure leaves successful memory changes in place. For all-or-error bundle publication, stage changes in a private registry. Have one publisher write the bytes to a temporary file in a private new version directory, flush and sync it, then rename it within that directory. Verify the complete manifest before switching the version pointer. Keep the prior bundle on failure. Import a bundle into a fresh registry because `import_cache` atomically adds or replaces entries and retains unrelated ones.
+
+The legacy `register_in_memory(schema, stable)` still selects the same memory policies. On native targets both cache methods reject encoding errors before changing memory. Required write failure returns `InvalidSchema` and preserves the previous state. Optional write failure logs and publishes in memory, so the file can be stale. The unit-returning `register` reports errors through diagnostics. On wasm32 optional registration skips I/O and required persistence fails. [Boundary tests and tested versions](../docs/readiness/evidence/1B.md)
+
 ## Record lifecycle
 
 Define a `ModelSchema` with named, typed fields and top-level nullability. Create a `BinaryRecord`, write fields, and call `finish()` before exporting bytes. `from_raw_bytes(Vec<u8>, &schema)` takes ownership of a complete frame, validates known fields, and indexes offsets without materializing their values.
