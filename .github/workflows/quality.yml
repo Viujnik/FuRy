@@ -127,6 +127,24 @@ jobs:
         env:
           QUIZ_REUSE_BINDINGS: '1'
         run: bash examples/python/postgresql/quick-quiz/run.sh smoke
+      - name: Check the PostgreSQL JSON benchmark against the original bytes
+        env:
+          FURY_BENCH_DSN: ${{ env.FURY_TEST_DATABASE_URL }}
+        run: |
+          python="$GITHUB_WORKSPACE/target/bindings/current/venv/bin/python"
+          "$python" -m pip install --disable-pip-version-check -r fury-py/benches/postgresql/requirements.txt
+          psql "$FURY_BENCH_DSN" -v ON_ERROR_STOP=1 -f benches/seed.sql
+          cd fury-py/benches/postgresql
+          "$python" -m run --emit-fixtures --fixture-dir "$RUNNER_TEMP/fixtures"
+          echo "734ed0c8b484f531ec93881942091a60fbf70ca96c858a0ad91600a7a471e770  $RUNNER_TEMP/fixtures/wide.json" | shasum -a 256 -c
+          "$python" -m run --variant asyncpg_to_json_msgspec --out "$RUNNER_TEMP/asyncpg_to_json_msgspec.json"
+      - name: Keep the Python JSON measurement
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: fury-python-msgspec
+          path: ${{ runner.temp }}/asyncpg_to_json_msgspec.json
+          if-no-files-found: error
+          retention-days: 21
       - run: bash scripts/check-benchmarks.sh
       - name: Keep benchmark measurements
         if: ${{ always() }}

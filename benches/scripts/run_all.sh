@@ -35,7 +35,7 @@ FAILURES=0
 
 # ── prerequisites ────────────────────────────────────────────────────────
 if [[ "$ONLY" != "rust" ]]; then
-    "$PYTHON_BIN" -c 'from fury import FuryDB; import orjson, msgpack, asyncpg' 2>/dev/null || {
+    "$PYTHON_BIN" -c 'from fury import FuryDB; import msgspec, msgpack, asyncpg' 2>/dev/null || {
         echo "ERROR: the Python PostgreSQL binding or benchmark dependencies are unavailable." >&2
         echo "       Build the Python wheel with the postgres feature and install fury-py/benches/postgresql/requirements.txt." >&2
         exit 2
@@ -50,6 +50,10 @@ if [[ "$ONLY" == "" || "$ONLY" == "node" ]]; then
     fi
 fi
 
+if [[ -f "$RESULTS/env.json" ]]; then
+    echo "ERROR: results already exist for $STAMP. Use a new timestamp." >&2
+    exit 2
+fi
 mkdir -p "$RESULTS"/{python,node,rust,rust-raw}
 
 # ── environment ──────────────────────────────────────────────────────────
@@ -70,7 +74,7 @@ if [[ "$ONLY" == "" || "$ONLY" == "python" ]]; then
     for v in \
         asyncpg_to_dicts \
         asyncpg_to_json_stdlib \
-        asyncpg_to_json_orjson \
+        asyncpg_to_json_msgspec \
         asyncpg_to_msgpack \
         asyncpg_to_flatbuffers \
         fury_to_models \

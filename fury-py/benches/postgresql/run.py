@@ -3,7 +3,7 @@
 Entry point for the Python benchmark.
 
 Usage:
-    python -m run --variant asyncpg_to_json_orjson --out results.json
+    python -m run --variant asyncpg_to_json_msgspec --out results.json
     python -m run --emit-fixtures
 
 Design:
@@ -28,8 +28,10 @@ import os
 import struct
 from pathlib import Path
 
+import msgspec
+
 from harness import run_bench
-from variants import ALL_VARIANTS, build, WIDE_QUERY, _json_default, _msgpack_default
+from variants import ALL_VARIANTS, build, WIDE_QUERY, _msgpack_default
 
 DSN = os.environ.get(
     "FURY_BENCH_DSN",
@@ -50,7 +52,7 @@ ITERATIONS = 50
 
 async def emit_fixtures(destination: Path | None) -> None:
     """Emit the same ordered PostgreSQL rows in all three formats."""
-    import asyncpg, orjson, msgpack
+    import asyncpg, msgpack
 
     fixtures = destination or (Path(__file__).resolve().parents[3] / "benches" / "fixtures")
     fixtures = fixtures.resolve()
@@ -130,7 +132,7 @@ async def emit_fixtures(destination: Path | None) -> None:
 
     files = {
         "wide.fury": b"".join(blobs),
-        "wide.json": orjson.dumps(dicts, default=_json_default),
+        "wide.json": msgspec.json.encode(dicts),
         "wide.msgpack": msgpack.packb(dicts, default=_msgpack_default),
         ".fury_registry.bin": registry,
     }
@@ -138,6 +140,7 @@ async def emit_fixtures(destination: Path | None) -> None:
         (fixtures / name).write_bytes(data)
     metadata = {
         "fixture_version": 2,
+        "json_serializer": {"name": "msgspec", "version": msgspec.__version__},
         "schema_name": "BenchUser",
         "fury_layout": "concatenated-v3-frames",
         "order_by": "id ASC",
@@ -164,6 +167,8 @@ async def run_one(variant: str, out_path: Path) -> None:
     finally:
         await cleanup()
 
+    if variant == "asyncpg_to_json_msgspec":
+        result.extra.update(serializer="msgspec", serializer_version=msgspec.__version__)
     out_path.parent.mkdir(parents=True, exist_ok=True)
     out_path.write_text(json.dumps(result.as_dict(), indent=2))
     print(f"  {name}: median={result.median_ms:.2f} ms  p95={result.p95_ms:.2f} ms  "

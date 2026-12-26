@@ -16,9 +16,8 @@ What's in the comparison:
                               bytes, isoformat for datetime). The honest
                               "we use the standard library" baseline.
 
-  asyncpg_to_json_orjson    — dicts + orjson.dumps. Same defaults. The
-                              "we use the fast library" baseline. This is
-                              the number to beat.
+  asyncpg_to_json_msgspec   — dicts + msgspec.json.encode. The native encoder
+                              handles datetime, UUID and base64 bytes directly.
 
   asyncpg_to_msgpack        — dicts + msgpack.packb. A binary baseline that
                               (unlike JSON) can store bytes natively, so its
@@ -48,7 +47,7 @@ from urllib.parse import parse_qs, urlsplit
 
 import asyncpg
 import msgpack
-import orjson
+import msgspec
 
 # ────────────────────────────────────────────────────────────────────────
 # The query. One source of truth.
@@ -198,12 +197,8 @@ async def build(dsn: str, variant: str, n: int = 1000):
             lambda d: json.dumps(d, default=_json_default).encode("utf-8"),
             variant,
         )
-    if variant == "asyncpg_to_json_orjson":
-        return await make_asyncpg_variant(
-            dsn, WIDE_QUERY, n,
-            lambda d: orjson.dumps(d, default=_json_default),
-            variant,
-        )
+    if variant == "asyncpg_to_json_msgspec":
+        return await make_asyncpg_variant(dsn, WIDE_QUERY, n, msgspec.json.encode, variant)
     if variant == "asyncpg_to_msgpack":
         return await make_asyncpg_variant(
             dsn, WIDE_QUERY, n,
@@ -234,7 +229,7 @@ async def build(dsn: str, variant: str, n: int = 1000):
 ALL_VARIANTS = [
     "asyncpg_to_dicts",
     "asyncpg_to_json_stdlib",
-    "asyncpg_to_json_orjson",
+    "asyncpg_to_json_msgspec",
     "asyncpg_to_msgpack",
     "asyncpg_to_flatbuffers",
     "fury_to_models",
