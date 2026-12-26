@@ -17,7 +17,10 @@ pub enum Error {
 
 /// Read a typed cursor using the caller's driver configuration and bound values.
 /// The cursor uses the driver's validated RowBinary format by default.
-/// Use an ordered, limited query when reading a page from a larger result.
+/// The caller controls ordering, server limits and deadlines. The local row
+/// bound rejects excess rows, including the first row when `max_rows` is zero.
+/// The projection borrows from the current row only until the append completes.
+/// An error drops the cursor and the unfinished page.
 pub async fn fetch_page<R, F>(
     query: Query,
     schema: &ModelSchema,
