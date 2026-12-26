@@ -42,7 +42,9 @@ Await `db.close()` in a `finally` block at shutdown. It stops new acquisitions a
 
 Pass an organization the caller may access. The SQL limit bounds the query and `max_rows` caps the number of frames written into the Python bytes object.
 
-Use `fetch_one` when you need exactly one row as a model. It reports the actual count when zero or multiple rows match. `fetch_all` returns models in query order and uses the same aggregate row, field and byte limits as `fetch_page`. Supply `max_rows` to lower the row limit. On a limit or cardinality violation, you get a `ValueError` without partial results. A driver failure raises `RuntimeError` and includes the PostgreSQL error code when available. `execute` returns the number of affected rows. Coordinate multi-statement transactions in your database layer.
+Use `fetch_one` when you need exactly one row as a model. It reports the actual count when zero or multiple rows match. `fetch_all` returns models in query order and `fetch_page` returns their concatenated v3 frames. The respective defaults are 100,000 rows for `None` and 1,000 rows. Both accept 0 through 100,000 and cap the result at 100,000 fields and 16 MiB including headers. Zero permits only an empty result.
+
+Empty queries return `[]` or `b""` without validating SQL aliases or column types. Test each projection with a matching row. Missing or incompatible fields, including mistyped NULL, raise `TypeError`. Duplicate selected aliases, cardinality and limit failures raise `ValueError`. A driver failure raises `RuntimeError` and includes the PostgreSQL error code when available. Failures return no partial results. `execute` returns the number of affected rows. Coordinate transactions in your database layer. [Projection tests and versions](../docs/readiness/evidence/3B.md)
 
 ## Describe the type you actually query
 

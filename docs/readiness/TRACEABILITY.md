@@ -37,6 +37,7 @@ The authoritative [index](../../PRODUCT_REQUIREMENTS.md#complete-audit-key-index
 | 1A | Rust schema restoration, registry import, scalar record and page, PostgreSQL projection | [F01 controls, exact keys and release measurements](evidence/1A.md) |
 | 1B | Rust memory registration, snapshot selection, import and legacy cache publication, WASM limits | [F05 controls, exact keys and lock timings](evidence/1B.md) |
 | 3A | Rust, Python, Go, C++ and C ABI 1 PostgreSQL lifecycle | [F03 pool limits, cancellation, reuse, TLS and shutdown](evidence/3A.md) |
+| 3B | Rust, Python, Go and C++ PostgreSQL result contracts | [F04 projection, dispatch, bounds and four-way page comparison](evidence/3B.md) |
 
 ## Finding ownership
 
@@ -45,7 +46,7 @@ The authoritative [index](../../PRODUCT_REQUIREMENTS.md#complete-audit-key-index
 | F01 | 1A, 3B | Direct JSON and bincode, cache and consumer comparisons, SQL alias control |
 | F02 | 2A, 6B | Actual dependency job, unchanged pin/format obligations |
 | F03 | 3A, 5A | [3A lifecycle evidence](evidence/3A.md) and 5A native symbol verification |
-| F04 | 3B | Matched zero/one-row projection controls |
+| F04 | 3B | [Matched zero/one-row projection controls](evidence/3B.md) |
 | F05 | 1B, 4D | Snapshot edges, revision, publication and exact generator |
 | F06 | 7A, 9A | Local-only disposition. No closure for a hosted service |
 | F07 | 4A–4E, 6B | Bundle identity, exact values, versioned clients, rollback |

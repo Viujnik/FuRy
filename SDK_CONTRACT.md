@@ -10,6 +10,8 @@ Sections 2–3 preserve the observed baseline and original scope options. The [t
 
 **Implemented delta for 3A.** Rust, Python, Go and C++ expose timed PostgreSQL pools with separate acquisition and statement limits. ABI 1 adds `fury_pg_connect_timed`. Existing connect calls retain the driver and server policies. Rust and Python support awaitable shutdown. Go drains readers in `Close`. C++ and C require all calls to return before releasing the handle. [Contract](docs/readiness/tasks/3A.md#public-contract) · [Local evidence](docs/readiness/evidence/3A.md)
 
+**Implemented delta for 3B.** The PostgreSQL SDKs validate static models and bounds before dispatch and check the SQL projection on actual rows. Empty many and page results carry no projection evidence. Exactly-one preserves the actual count in Rust and Python and rejects a second row in native clients. Bounded results are atomic at the SDK boundary. [Contract](docs/readiness/tasks/3B.md#public-contract) · [Local evidence](docs/readiness/evidence/3B.md)
+
 ### Normative operation sheets for the next release
 
 | Contract | Signature, bounds, errors and acceptance |

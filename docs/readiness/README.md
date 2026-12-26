@@ -1,6 +1,6 @@
 # FuRy implementation roadmap
 
-The design follows the review at f8680ae. Local implementation evidence is available for [1A](evidence/1A.md), [1B](evidence/1B.md), [2A](evidence/2A.md) and [3A](evidence/3A.md). The 3A quality gate precedes any work on 3B. The baseline exception does not apply. No task grants permission to merge, release or change a public contract outside its named delta.
+The design follows the review at f8680ae. Local implementation evidence is available for [1A](evidence/1A.md), [1B](evidence/1B.md), [2A](evidence/2A.md), [3A](evidence/3A.md) and [3B](evidence/3B.md). The baseline exception does not apply. No task grants permission to merge, release or change a public contract outside its named delta.
 
 [Target architecture](TARGET_ARCHITECTURE.md) · [Compatibility and migration](COMPATIBILITY.md) · [Product requirements](../../PRODUCT_REQUIREMENTS.md) · [SDK contract](../../SDK_CONTRACT.md) · [Baseline](../../BASELINE.md) · [Evidence](../../ARCHITECTURE_DECISIONS.md)
 

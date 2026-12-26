@@ -30,4 +30,6 @@ Use `db, err := fury.ConnectPostgresTimed(url, 4, 2000, 5000)` for a four-connec
 
 Native failures return a `*fury.StatusError`. Its `Code` distinguishes a database failure, an invalid projected schema and an invalid request such as exceeding the result limit.
 
+`FetchOne` rejects a second row. `FetchAll` and `FetchPage` accept 0 through 100,000 rows with a shared cap of 100,000 fields and 16 MiB. Zero permits only an empty result. Empty results cannot validate the SQL projection. For a matching row, missing or incompatible columns including mistyped NULL produce code 2. Duplicate selected aliases, cardinality and limit violations produce code 1. Errors return the zero value or nil without a prefix. Use a typed nil pointer for SQL NULL. Untyped nil and collections fail locally. A SQL uint64 must fit in int64. [Projection tests and versions](../docs/readiness/evidence/3B.md)
+
 The current API covers scalar records and scalar pages. Collection types, encoded-field edits and additional database bindings are listed in the [binding contract](../ARCHITECTURE.md#binding-contract).

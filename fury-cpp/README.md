@@ -32,4 +32,6 @@ Use `auto db = fury::Postgres::connect_timed(url, 4, 2000, 5000);` for four conn
 
 The `status` on `fury::Error` distinguishes database failures, invalid projections and invalid requests such as exceeding the result limit.
 
+`fetch_one` rejects a second row. `fetch_all` and `fetch_page` accept 0 through 100,000 rows with a shared cap of 100,000 fields and 16 MiB. Zero permits only an empty result. Empty results cannot validate the SQL projection. Missing or incompatible columns including mistyped NULL throw `FURY_INVALID_SCHEMA` on a matching row. Duplicate selected aliases, cardinality and limit violations throw `FURY_INVALID_ARGUMENT`. Errors publish no prefix. Bind an empty `std::optional<T>` for typed NULL. A SQL `std::uint64_t` must fit in `std::int64_t`. [Projection tests and versions](../docs/readiness/evidence/3B.md)
+
 The current API covers scalar records and scalar pages. See the [binding contract](../ARCHITECTURE.md#binding-contract) for the remaining operations.

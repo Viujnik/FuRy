@@ -29,9 +29,17 @@ Await `close` to stop new acquisitions and drain outstanding leases across all c
 
 ## Query results
 
-For a nonempty result, `QueryExecutor::row_to_buffer` rejects a repeated alias matching a model field with `FuryError::Encoding` before returning a record. This check also applies to a model restored directly from JSON. Repeated aliases outside the model are ignored. [Projection test and versions](../docs/readiness/evidence/1A.md)
+Each operation submits one application statement. FuRy validates the nonempty scalar model and requested bounds before dispatch. It maps selected names to column positions on the first row and reuses the positions for the rest of the stream. Extra columns are ignored, including repeated aliases outside the model. Duplicate selected aliases return `FuryError::Encoding`. Missing columns, incompatible types and SQL NULL in a required field return `FuryError::TypeMismatch`. Even nullable fields require a compatible SQL type for NULL.
 
-For a typed SQL null use `SqlValue::TypedNull` with the corresponding FuRy `FieldType`. The adapter adds a comment using the bound type IDs to separate SQLx cache entries for different parameter types. Values stay in the bind arguments.
+An empty result gives an empty collection or zero bytes. It provides no evidence about the projection. Exercise every query with both zero and nonzero matches. `fetch_record` requires exactly one row and reports the actual count in `QueryResultRowMismatch`. Native clients stop at the second row. `execute_affected` returns the driver's affected count. A failed operation publishes no partial result. SQL side effects may already have occurred.
+
+`fetch_records` and `fetch_page` preserve database order. Use `ORDER BY` for deterministic results. The requested limit must be 0 through 100,000. Zero permits only an empty result. `fetch_records(None)` uses 100,000 before applying the width cap. A page holds at most 100,000 fields across all rows and 16 MiB including framing. A model with four fields therefore admits at most 25,000 rows. Limit violations return `Encoding`. `execute_raw` collects unbounded driver rows outside the high-level profile. [Boundary tests and tested versions](../docs/readiness/evidence/3B.md)
+
+## SQL parameters
+
+Bind up to 65,535 parameters. The adapter uses `int2` for i8, u8 and i16, `int4` for u16 and i32, and `int8` for u32, i64 and u64. The largest SQL u64 is 9,223,372,036,854,775,807. Floats use `float4` and `float8`. Other scalar bindings use `text`, `bytea`, `bool`, `uuid`, `date` and `timestamp without time zone`. Cast zoned timestamps explicitly. Collections and objects are unsupported. For results, integer narrowing checks the range. Int32 accepts int2, Int64 accepts int4, UInt32 accepts nonnegative int4 and Float64 accepts float4 in addition to their usual SQL types.
+
+For a typed SQL null use `SqlValue::TypedNull` with the corresponding FuRy `FieldType`. Legacy `SqlValue::Null` binds an int4 NULL. The adapter adds a comment using the bound type IDs to separate SQLx cache entries for different parameter types. Values stay in the bind arguments.
 
 ```sh
 bash scripts/test-postgres-local.sh rust
